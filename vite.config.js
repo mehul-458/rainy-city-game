@@ -11,7 +11,7 @@ const SDK = {
 export default defineConfig(({ mode }) => {
   const platform = SDK[mode] ? mode : 'web';
   return {
-    base: './',
+    
     define: { __PLATFORM__: JSON.stringify(platform), __DEBUG__: JSON.stringify(platform === 'web') },
     build: { outDir: `dist/${platform}`, emptyOutDir: true, chunkSizeWarningLimit: 900 },
     plugins: [{
