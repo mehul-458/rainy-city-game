@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Rainy City Rush</title>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="hud">
+    <div class="panel left"><small data-t="score"></small><b id="score">0</b><small><span data-t="best"></span> <span id="best">0</span></small></div>
+    <div class="panel right"><b id="speed">0</b><small>km/h</small><div class="bar"><i id="boost"></i></div><small data-t="boost"></small></div>
+    <div id="near" data-t="near"></div>
+    <div class="buttons"><button id="mute" aria-label="Sound">🔊</button><button id="pausebtn" aria-label="Pause">⏸</button></div>
+    <div id="fps" hidden></div>
+  </div>
+  <div id="start"><b data-t="start"></b><span class="keys" data-t="hintKeys"></span><span class="taps" data-t="hintTouch"></span></div>
+  <div id="pause" class="modal" hidden>
+    <h2 data-t="paused"></h2>
+    <label><span data-t="quality"></span>
+      <select id="quality">
+        <option value="high" data-t="high"></option><option value="medium" data-t="medium"></option>
+        <option value="low" data-t="low"></option><option value="classic" data-t="classic"></option>
+      </select></label>
+    <button id="resume" data-t="resume"></button>
+  </div>
+  <div id="over" class="modal" hidden>
+    <h2 data-t="over"></h2>
+    <p><span data-t="score"></span>: <b id="final">0</b></p>
+    <button id="again" data-t="again"></button>
+  </div>
+  <div id="touch">
+    <div class="group"><button data-touch="left">◀</button><button data-touch="right">▶</button></div>
+    <div class="group"><button data-touch="brake">▼</button><button data-touch="boost">▲</button></div>
+  </div>
+  <div id="loading" data-t="loading">Loading</div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

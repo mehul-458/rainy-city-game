@@ -1,0 +1,27 @@
+{
+  "name": "rainy-city-rush",
+  "version": "1.0.0",
+  "description": "Night-city driving game built with three.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:crazygames": "vite build --mode crazygames",
+    "build:poki": "vite build --mode poki",
+    "build:all": "npm run build && npm run build:crazygames && npm run build:poki",
+    "shot": "node tools/shot.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.19"
+  }
+}
