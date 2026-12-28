@@ -7,14 +7,18 @@
 </head>
 <body>
   <canvas id="view"></canvas>
+  <canvas id="streaks"></canvas>
+  <div id="siren"></div>
   <div id="hud">
     <div class="panel left"><small data-t="score"></small><b id="score">0</b><small><span data-t="best"></span> <span id="best">0</span></small></div>
     <div class="panel right"><b id="speed">0</b><small>km/h</small><div class="bar"><i id="boost"></i></div><small data-t="boost"></small></div>
     <div id="near" data-t="near"></div>
-    <div class="buttons"><button id="mute" aria-label="Sound">🔊</button><button id="pausebtn" aria-label="Pause">⏸</button></div>
+    <div class="buttons"><button id="menubtn" aria-label="Menu">☰</button><button id="viewbtn" aria-label="Camera view">🎥</button><button id="mute" aria-label="Sound">🔊</button><button id="pausebtn" aria-label="Pause">⏸</button></div>
+    <div id="status" hidden></div>
+    <div id="toast"></div>
     <div id="fps" hidden></div>
   </div>
-  <div id="start"><b data-t="start"></b><span class="keys" data-t="hintKeys"></span><span class="taps" data-t="hintTouch"></span></div>
+  <div id="start"><b data-t="start"></b><span class="keys" data-t="hintKeys"></span><span class="taps" data-t="hintTouch"></span><button id="startmenu">☰ <span data-t="menu"></span> · 🪙 <span id="coins">0</span></button></div>
   <div id="pause" class="modal" hidden>
     <h2 data-t="paused"></h2>
     <label><span data-t="quality"></span>
@@ -23,17 +27,32 @@
         <option value="low" data-t="low"></option><option value="classic" data-t="classic"></option>
       </select></label>
     <button id="resume" data-t="resume"></button>
+    <button id="pausemenu" data-t="menu"></button>
   </div>
   <div id="over" class="modal" hidden>
-    <h2 data-t="over"></h2>
-    <p><span data-t="score"></span>: <b id="final">0</b></p>
+    <h2 id="overtitle"></h2>
+    <p id="record" data-t="newBest" hidden></p>
+    <dl>
+      <dt data-t="score"></dt><dd id="final">0</dd>
+      <dt data-t="distance"></dt><dd id="dist">0 m</dd>
+      <dt data-t="nearMisses"></dt><dd id="nears">0</dd>
+      <dt data-t="coinsWon"></dt><dd id="won">+0</dd>
+    </dl>
     <button id="again" data-t="again"></button>
+    <button id="overmenu" data-t="menu"></button>
   </div>
   <div id="touch">
     <div class="group steer"><button data-touch="left" aria-label="Left">◀</button><button data-touch="right" aria-label="Right">▶</button></div>
     <div class="group pedals">
       <button id="brake" class="pedal" data-touch="brake"><b data-t="brake">Brake</b><small>↓ Space</small></button>
       <button class="pedal" data-touch="boost"><b data-t="boost">Boost</b><small>↑ Shift</small></button>
+    </div>
+  </div>
+  <div id="menu" hidden>
+    <div class="sheet">
+      <header><nav class="tabs"></nav><b class="coins"></b></header>
+      <div class="body"></div>
+      <footer><button id="back" data-t="back"></button><button id="drive" data-t="drive"></button></footer>
     </div>
   </div>
   <div id="loading" data-t="loading">Loading</div>

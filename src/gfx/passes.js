@@ -45,9 +45,9 @@ export const gtaoPass = () => pass(/* glsl */`
     float cn = clamp(dot(pn, V) / max(len, 1e-4), -1.0, 1.0);
     float n = sign(dot(ortho, pn)) * acos(cn);
     float rUv = clamp(radius * uProjY * 0.5 / -P.z, 3.0 * uTexel.y, 0.25);
-    vec2 stepUv = dir * vec2(uTexel.x / uTexel.y, 1.0) * rUv / 5.0;
+    vec2 stepUv = dir * vec2(uTexel.x / uTexel.y, 1.0) * rUv / 3.0;
     float c1 = -1.0, c2 = -1.0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 3; i++) {
       vec2 o = stepUv * (float(i) + 0.3 + jitter * 0.7);
       for (int s = 0; s < 2; s++) {
         vec3 q = viewPos(vUv + (s == 0 ? -o : o)) - P;
@@ -69,13 +69,13 @@ export const gtaoPass = () => pass(/* glsl */`
     vec2 px = floor(gl_FragCoord.xy);
     float noise = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
     float big = 0.0, small = 0.0;
-    for (int k = 0; k < 3; k++) {
-      float a = (float(k) + noise) * 1.0472;
+    for (int k = 0; k < 2; k++) {
+      float a = (float(k) + noise) * 1.5708;
       vec2 dir = vec2(cos(a), sin(a));
       big += slice(P, N, V, dir, 1.1, fract(noise * 7.3));
       small += slice(P, N, V, dir, 0.16, fract(noise * 3.7));
     }
-    float ao = pow(clamp(big / 3.0 * 1.06, 0.0, 1.0), 1.3) * pow(clamp(small / 3.0, 0.0, 1.0), 1.1);
+    float ao = pow(clamp(big / 2.0 * 1.06, 0.0, 1.0), 1.3) * pow(clamp(small / 2.0, 0.0, 1.0), 1.1);
     gl_FragColor = vec4(vec3(clamp(ao, 0.0, 1.0)), -P.z);
   }`, { tDepth: null, tNormal: null, uTexel: new THREE.Vector2(), uInvProj: new THREE.Matrix4(), uProjY: 1 });
 
@@ -207,8 +207,8 @@ export const motionPass = () => pass(/* glsl */`
     if (len > 0.045) motion *= 0.045 / len;
     vec3 sum = texture2D(tInput, vUv).rgb; float w = 1.0;
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    for (int i = 0; i < 14; i++) {
-      vec2 uv = vUv + motion * ((float(i) + jitter) / 14.0 - 0.5);
+    for (int i = 0; i < 8; i++) {
+      vec2 uv = vUv + motion * ((float(i) + jitter) / 8.0 - 0.5);
       float k = texture2D(tVel, uv).b > 1.5 && vel.b < 1.5 ? 0.0 : 1.0;
       sum += texture2D(tInput, uv).rgb * k; w += k;
     }
@@ -256,10 +256,12 @@ export const finalPass = () => pass(/* glsl */`
     if (uDebugAO > 0.5) { gl_FragColor = vec4(texture2D(tAO, vUv).rrr, 1.0); return; }
     vec2 d = vUv - 0.5;
     vec3 c;
-    if (uGrade > 0.5) {
-      vec2 ca = d * smoothstep(0.32, 0.72, length(d)) * 0.006;   // corners only
-      c = vec3(scene(vUv + ca).r, scene(vUv).g, scene(vUv - ca).b);
-    } else c = scene(vUv);
+    c = scene(vUv);
+    if (uGrade > 0.5 && dot(d, d) > 0.14) {                      // colour fringe, corners only
+      vec2 ca = d * smoothstep(0.38, 0.72, length(d)) * 0.006;
+      c.r = texture2D(tInput, vUv + ca).r + texture2D(tBloom, vUv + ca).r * uBloom;
+      c.b = texture2D(tInput, vUv - ca).b + texture2D(tBloom, vUv - ca).b * uBloom;
+    }
     c *= uExposure;
     if (uMode > 1.5) c = aces(c * 1.05); else if (uMode > 0.5) c = neutral(c);
     c = clamp(c, 0.0, 1.0);

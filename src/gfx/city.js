@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PERIOD, CHUNK, COPIES, ROAD_HALF, FACADE_X, SEED } from '../config.js';
+import { PERIOD, ROAD_HALF, FACADE_X, SEED } from '../config.js';
+import { createKit } from './kit.js';
 import { rng } from '../rng.js';
 import { patch } from './materials.js';
 
@@ -71,19 +72,9 @@ export function buildCity(layout, tex, atlas, noShadow) {
     bin: [geo.bin, lambert({}), pbr(tex.metal, { rust: true, wear: true }), true],
   };
 
-  const buckets = new Map();
+  const kit = createKit();
+  const { put } = kit;
   const dummy = new THREE.Object3D();
-  // add one copy of a part: position, scale, yaw, flat colour, pbr tint, emission
-  function put(name, p, s, ry, color, tint = color, emit, uv) {
-    const c = Math.min(PERIOD / CHUNK - 1, Math.max(0, Math.floor(-p[2] / CHUNK)));
-    const key = `${name}|${c}`;
-    if (!buckets.has(key)) buckets.set(key, []);
-    dummy.position.set(...p);
-    dummy.scale.set(...(s || [1, 1, 1]));
-    if (Array.isArray(ry)) dummy.rotation.set(...ry); else dummy.rotation.set(0, ry || 0, 0);
-    dummy.updateMatrix();
-    buckets.get(key).push({ m: dummy.matrix.clone(), color, tint, emit, uv });
-  }
 
   const r = rng(SEED + 1);
   const shopLights = [];
@@ -209,61 +200,21 @@ export function buildCity(layout, tex, atlas, noShadow) {
     }
   }
 
-  // build one set of meshes per part and chunk, then share it between copies
-  const group = new THREE.Group();
-  const templates = [];
-  let total = 0;
-  for (const [key, list] of buckets) {
-    const name = key.split('|')[0];
-    const [g, flat, full, cast] = parts[name];
-    let geom = g;
-    if (list[0].emit || list[0].uv) {
-      geom = g.clone();
-      geom.setAttribute('aEmit', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap((i) => i.emit || [0, 0, 0])), 3));
-      if (list[0].uv) geom.setAttribute('aUv', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap((i) => i.uv)), 2));
-    }
-    const mesh = new THREE.InstancedMesh(geom, flat, list.length);
-    const tint = new Float32Array(list.length * 3);
-    list.forEach((it, i) => {
-      mesh.setMatrixAt(i, it.m);
-      mesh.setColorAt(i, it.color);
-      it.tint.toArray(tint, i * 3);
-    });
-    mesh.computeBoundingSphere();
-    const c = Number(key.split('|')[1]);
-    templates.push({ name, zMin: -(c + 1) * CHUNK, zMax: -c * CHUNK, mesh, flat, full, cast: cast && !noShadow, color: mesh.instanceColor, tint: new THREE.InstancedBufferAttribute(tint, 3) });
-  }
-  const meshes = [];
-  for (const k of COPIES) {
-    for (const t of templates) {
-      const m = new THREE.InstancedMesh(t.mesh.geometry, t.flat, t.mesh.count);
-      m.instanceMatrix = t.mesh.instanceMatrix;
-      m.instanceColor = t.color;
-      m.boundingSphere = t.mesh.boundingSphere;
-      m.position.z = k * PERIOD;
-      m.userData = t;
-      group.add(m);
-      meshes.push(m);
-      total += t.mesh.count;
-    }
-  }
+  kit.finish(parts, noShadow);
 
   // ground
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, PERIOD * 4).rotateX(-Math.PI / 2), null);
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, PERIOD * 4).rotateX(-Math.PI / 2));
   road.position.z = -PERIOD;
   const roadFlat = lambert({ ground: 'road' }, { color: 0x4a4d52 });
   const roadFull = pbr(tex.asphalt, { ground: 'road' }, { metalness: 0, metalnessMap: null });
-  road.userData = { flat: roadFlat, full: roadFull };
+  kit.addGround(road, roadFlat, roadFull);
   const walkFlat = lambert({ ground: 'walk' }, { color: 0x8b8a86 });
   const walkFull = pbr(tex.paving, { ground: 'walk' }, { metalness: 0, metalnessMap: null });
-  const ground = [road];
   for (const s of [-1, 1]) {
-    const walk = new THREE.Mesh(new THREE.BoxGeometry(14, 0.15, PERIOD * 4), null);
+    const walk = new THREE.Mesh(new THREE.BoxGeometry(14, 0.15, PERIOD * 4));
     walk.position.set(s * (ROAD_HALF + 7), 0.075, -PERIOD);
-    walk.userData = { flat: walkFlat, full: walkFull };
-    ground.push(walk);
+    kit.addGround(walk, walkFlat, walkFull);
   }
-  for (const m of ground) { m.material = m.userData.flat; m.receiveShadow = true; group.add(m); }
 
   // second layer: simpler blocks with lit grids; third layer: silhouettes
   const backMat = patch(new THREE.MeshStandardMaterial({ roughness: 0.9 }), { emit: true, window: false, back: true });
@@ -292,52 +243,12 @@ export function buildCity(layout, tex, atlas, noShadow) {
       }
     }
     const flat = li ? patch(new THREE.MeshBasicMaterial(), {}) : backFlat;
-    const full = li ? flat : backMat;
     const g = geo.cube.clone();
     if (L.emit) g.setAttribute('aEmit', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(() => LIGHT_COLORS.amber.map((v) => v * 0.7))), 3));
-    for (const k of COPIES) {
-      const mesh = new THREE.InstancedMesh(g, flat, list.length);
-      list.forEach((b, i) => {
-        dummy.position.set(b.x, b.h / 2, b.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(b.d, b.h, b.w); dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-        mesh.setColorAt(i, new THREE.Color(L.color));
-      });
-      mesh.computeBoundingSphere();
-      mesh.position.z = k * PERIOD;
-      const tint = new Float32Array(list.length * 3);
-      const tc = new THREE.Color(L.tint);
-      list.forEach((_, i) => tc.toArray(tint, i * 3));
-      mesh.userData = { name: 'layer', zMin: -PERIOD, zMax: 0, flat, full, cast: false, color: mesh.instanceColor, tint: new THREE.InstancedBufferAttribute(tint, 3) };
-      group.add(mesh);
-      meshes.push(mesh);
-      total += list.length;
-    }
+    kit.layer(g, list, L.color, L.tint, flat, li ? flat : backMat);
   });
 
-  // Depth layers: small parts are drawn near the car, big shapes much further.
-  const SMALL = new Set(['frame', 'balcony', 'ac', 'door', 'bollard', 'hydrant', 'bin', 'pipe', 'wire', 'signBody', 'awning']);
-  function cull(camZ, reach = 340, noSmall = false) {
-    for (const m of meshes) {
-      const u = m.userData;
-      const small = SMALL.has(u.name);
-      const far = small ? Math.min(110, reach) : reach;
-      m.visible = !(small && noSmall) && m.position.z + u.zMax > camZ - far && m.position.z + u.zMin < camZ + 45;
-    }
-  }
-
-  function setLevel(level) {
-    for (const m of meshes) {
-      const u = m.userData;
-      m.material = level >= 2 ? u.full : u.flat;
-      m.instanceColor = level >= 2 ? u.tint : u.color;
-      m.castShadow = level >= 3 && u.cast;
-      m.receiveShadow = true;
-    }
-    for (const m of ground) m.material = level >= 2 ? m.userData.full : m.userData.flat;
-  }
-
-  // lamp lights for the point-light pool (one period; the pool wraps them)
-  const lights = shopLights;
-
-  return { group, ground, setLevel, cull, lights, copies: total };
+  kit.small = ['frame', 'balcony', 'ac', 'door', 'bollard', 'hydrant', 'bin', 'pipe', 'wire', 'signBody', 'awning'];
+  kit.lights = shopLights;     // for the point-light pool (one period; the pool wraps them)
+  return kit;
 }

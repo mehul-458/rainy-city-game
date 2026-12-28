@@ -1,92 +1,126 @@
 // Draws a frame at any LEVEL from 1 to 9. LEVEL 0 is the untouched base scene.
 import * as THREE from 'three';
 import { buildCity } from './city.js';
+import { buildNature } from './nature.js';
+import { PLACE_LOOK } from './places.js';
 import { makeTextures, makeSignAtlas } from './textures.js';
 import { createLighting } from './lighting.js';
 import { createWeather } from './weather.js';
 import { G, patch } from './materials.js';
 import * as P from './passes.js';
-import { detailedCar } from '../cars.js';
+import { buildModel, PART_COLORS } from '../vehicles.js';
+import { createCockpit, createFlames } from '../rig.js';
+import { CARS, VEHICLES } from '../catalog.js';
+import { TRAFFIC_COLORS } from '../sim.js';
 
-const PLAYER_COLOR = 0xb3120f;
+const POLICE_COLOR = 0x121a30;
 
+// High used to cost more than twice as much: it now smooths edges in the last
+// pass instead of multisampling, and redraws the mirror every second frame.
 export const QUALITY = {
-  high: { scale: 1.25, msaa: 2, shadow: 1024, nightShadows: true, lights: 8, refl: 0.4, vol: 16, volDiv: 2, ao: true, motion: true, bloom: 5, rain: 2400, tex: 512, reach: 260 },
-  medium: { scale: 1, msaa: 0, shadow: 1024, nightShadows: false, lights: 4, refl: 0.3, vol: 10, volDiv: 4, ao: false, motion: false, bloom: 4, rain: 1400, tex: 512, reach: 200 },
-  low: { scale: 0.85, msaa: 0, shadow: 512, nightShadows: false, lights: 0, refl: 0.22, vol: 0, volDiv: 4, ao: false, motion: false, bloom: 4, rain: 600, tex: 256, reach: 170 },
+  high: { scale: 1, msaa: 0, shadow: 1024, dayShadows: true, nightShadows: true, lights: 6, refl: 0.35, reflEvery: 2, vol: 12, volDiv: 4, ao: true, motion: true, bloom: 5, rain: 1800, tex: 512, reach: 220 },
+  medium: { scale: 1, msaa: 0, shadow: 1024, dayShadows: true, nightShadows: false, lights: 4, refl: 0.3, reflEvery: 2, vol: 10, volDiv: 4, ao: false, motion: false, bloom: 4, rain: 1400, tex: 512, reach: 200 },
+  low: { scale: 0.85, msaa: 0, shadow: 512, dayShadows: false, nightShadows: false, lights: 0, refl: 0.22, reflEvery: 3, vol: 0, volDiv: 4, ao: false, motion: false, bloom: 4, rain: 600, tex: 256, reach: 170 },
 };
 
-function carMaterials(color, tex) {
-  const flat = (c, extra) => patch(new THREE.MeshLambertMaterial({ color: c, ...extra }), {});
-  const std = (o, opts = {}) => patch(new THREE.MeshStandardMaterial(o), opts);
-  return {
-    flat: {
-      paint: flat(color), glass: flat(0x2a3138), trim: flat(0x1c1c1e), tyre: flat(0x141414), rim: flat(0x8d9196),
-      head: flat(0xf5f0dc), tail: flat(0xaa2222), plate: flat(0xd8d8d0),
-    },
-    pbr: {
-      paint: patch(new THREE.MeshPhysicalMaterial({ color, roughness: 0.34, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 }), { paint: true }),
-      glass: std({ color: 0x0b1118, roughness: 0.06 }),
-      trim: std({ color: 0x17181a, roughness: 0.55, normalMap: tex.metal.normalMap }),
-      tyre: std({ color: 0x0c0c0d, roughness: 0.88 }),
-      rim: std({ color: 0xb8bcc2, roughness: 0.28, metalness: 1 }),
-      head: std({ color: 0xcfd4d8, roughness: 0.1, emissive: 0xfff0d0, emissiveIntensity: 0 }),
-      tail: std({ color: 0x4a0606, roughness: 0.15, emissive: 0xff1408, emissiveIntensity: 0 }),
-      plate: std({ color: 0xc9c9c0, roughness: 0.4, emissive: 0xfff2da, emissiveIntensity: 0 }),
-    },
-  };
+// painted textures are slow to make, so keep them when the quality changes
+const textureCache = new Map();
+function texturesFor(size, aniso) {
+  if (!textureCache.has(size)) textureCache.set(size, { tex: makeTextures(size, aniso), atlas: makeSignAtlas() });
+  return textureCache.get(size);
 }
 
-export function createPipeline(renderer, layout, qualityName) {
+// one material per part, shared by every vehicle; paint is one per colour
+function carMaterials(tex) {
+  const flat = (c) => patch(new THREE.MeshLambertMaterial({ color: c }), {});
+  const std = (o) => patch(new THREE.MeshStandardMaterial(o), {});
+  const lamp = (color, emissive) => std({ color, roughness: 0.15, emissive, emissiveIntensity: 0 });
+  const part = (name, full) => ({ flat: flat(PART_COLORS[name]), full });
+  const shared = {
+    glass: part('glass', std({ color: 0x0b1118, roughness: 0.06 })),
+    trim: part('trim', std({ color: 0x17181a, roughness: 0.55, normalMap: tex.metal.normalMap })),
+    tyre: part('tyre', std({ color: 0x0c0c0d, roughness: 0.88 })),
+    rim: part('rim', std({ color: 0xb8bcc2, roughness: 0.28, metalness: 1 })),
+    head: part('head', lamp(0xcfd4d8, 0xfff0d0)),
+    tail: part('tail', lamp(0x4a0606, 0xff1408)),
+    plate: part('plate', std({ color: 0xc9c9c0, roughness: 0.4 })),
+    green: part('green', std({ color: 0x14612c, roughness: 0.4 })),
+    yellow: part('yellow', std({ color: 0xe8b60c, roughness: 0.45 })),
+    white: part('white', std({ color: 0xd6d6d0, roughness: 0.4 })),
+    cargo: part('cargo', std({ color: 0x77797e, roughness: 0.6, metalness: 0.2 })),
+    red: part('red', lamp(0x5a0808, 0xff1010)),
+    blue: part('blue', lamp(0x081468, 0x2050ff)),
+  };
+  const playerLamps = { head: part('head', lamp(0xcfd4d8, 0xfff0d0)), tail: part('tail', lamp(0x4a0606, 0xff1408)) };
+  const paints = new Map();
+  const paint = (color, player) => {
+    const key = `${color}-${player}`;
+    if (!paints.has(key)) {
+      const full = player
+        ? patch(new THREE.MeshPhysicalMaterial({ color, roughness: 0.34, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 }), { paint: true })
+        : std({ color, roughness: 0.3, metalness: 0.15 });
+      paints.set(key, { flat: flat(color), full });
+    }
+    return paints.get(key);
+  };
+  return { shared, playerLamps, paint };
+}
+
+export function createPipeline(renderer, layout, qualityName, startPlace = 'rain') {
   const Q = QUALITY[qualityName];
   const scene = new THREE.Scene();
-  const aniso = renderer.capabilities.getMaxAnisotropy();
-  const tex = makeTextures(Q.tex, aniso);
-  const city = buildCity(layout, tex, makeSignAtlas(), qualityName === 'low');
-  scene.add(city.group);
-  const lighting = createLighting(renderer, scene, city.lights, Q);
+  const { tex, atlas } = texturesFor(Q.tex, renderer.capabilities.getMaxAnisotropy());
+  atlas.userData.asphalt = tex.asphalt;
+  const lighting = createLighting(renderer, scene, Q);
   const weather = createWeather(scene, Q.rain);
+  let level = 9, place = startPlace, land = null, frame = 0, mirrorStale = true;
 
-  // cars
-  const sets = new Map();
-  const materialsFor = (color) => {
-    if (!sets.has(color)) sets.set(color, carMaterials(color, tex));
-    return sets.get(color);
-  };
-  // one model per shape; other colours are clones that share its geometry
-  const models = new Map();
-  const makeCar = (color, truck) => {
-    const m = materialsFor(color);
-    if (!models.has(truck)) {
-      const model = detailedCar(m.pbr, truck);
-      model.children.forEach((o) => { o.userData.part = Object.keys(m.pbr).find((k) => m.pbr[k] === o.material); });
-      models.set(truck, model);
+  // scenery is built the first time a place is visited
+  const lands = new Map();
+  function landFor(kind) {
+    if (!lands.has(kind)) {
+      const noShadow = qualityName === 'low';
+      const built = kind === 'city' ? buildCity(layout, tex, atlas, noShadow) : buildNature(kind, atlas, noShadow);
+      scene.add(built.group);
+      lands.set(kind, built);
     }
-    const g = models.get(truck).clone();
-    g.traverse((o) => {
-      if (!o.isMesh) return;
-      o.userData = { part: o.userData.part };
-      o.material = m.pbr[o.userData.part];
-      o.userData.full = o.material;
-      o.userData.flat = m.flat[o.userData.part];
+    return lands.get(kind);
+  }
+
+  // vehicles: one model per shape; every car on the road is a clone of it
+  const materials = carMaterials(tex);
+  const models = new Map(), movers = new Set();
+  function makeCar(kind, color, isPlayer) {
+    if (!models.has(kind)) models.set(kind, buildModel(kind));
+    const g = models.get(kind).clone();
+    for (const o of g.children) {
+      const part = o.userData.part;
+      const set = part === 'paint' ? materials.paint(color, isPlayer) : (isPlayer && materials.playerLamps[part]) || materials.shared[part];
+      o.userData = { part, full: set.full, flat: set.flat, prev: new THREE.Matrix4(), isPlayer };
+      o.material = level >= 2 ? set.full : set.flat;
       o.layers.enable(2);
-      o.userData.prev = new THREE.Matrix4();
-    });
+      hookVelocity(o);
+      movers.add(o);
+    }
     scene.add(g);
     return g;
-  };
-  const player = makeCar(PLAYER_COLOR, false);
-  player.traverse((o) => { o.userData.isPlayer = true; });
-  const traffic = [], carCache = new Map();
-  let level = 9;
-  // tail and head lamp glow; the player's tail lamps flare when braking
-  function lamps(set, l, braking = false) {
-    const mine = set === sets.get(PLAYER_COLOR);
-    set.pbr.tail.emissiveIntensity = l >= 6 ? (braking ? 5 : mine ? 1.3 : 2) : braking ? 2 : 0;
-    set.pbr.head.emissiveIntensity = l >= 6 ? 3 : 0;
-    set.pbr.plate.emissiveIntensity = l >= 6 ? 0.18 : 0;
   }
-  const dressCar = (g) => g.traverse((o) => { if (o.isMesh) o.material = level >= 2 ? o.userData.full : o.userData.flat; });
+  const players = new Map();
+  const slots = [], pool = new Map();
+  let police = null;
+
+  const cockpit = createCockpit();
+  cockpit.group.traverse((o) => {
+    if (!o.isMesh) return;
+    o.userData.prev = new THREE.Matrix4();
+    o.userData.isPlayer = true;
+    o.layers.enable(2);
+    hookVelocity(o);
+    movers.add(o);
+  });
+  const flames = createFlames();
+  flames.group.traverse((o) => o.layers.set(1));
+  scene.add(cockpit.group, flames.group);
 
   // targets
   let targets = null;
@@ -153,21 +187,25 @@ export function createPipeline(renderer, layout, qualityName) {
       .multiply(mirror.projectionMatrix).multiply(mirror.matrixWorldInverse);
     const ao = G.uAOOn.value;
     G.uAOOn.value = 0; G.uReflOn.value = 0;
-    city.ground.forEach((m) => { m.visible = false; });
-    city.cull(camera.position.z, 100, true);
+    land.ground.forEach((m) => { m.visible = false; });
+    land.cull(camera.position.z, 100, true);
     weather.setLevel(0);
+    const inside = cockpit.group.visible;
+    cockpit.group.visible = false;
     renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(targets.refl);
     renderer.render(scene, mirror);
     renderer.shadowMap.autoUpdate = true;
-    weather.setLevel(level);
-    city.ground.forEach((m) => { m.visible = true; });
-    city.cull(camera.position.z, Q.reach);
+    weather.setLevel(level, look().weather);
+    cockpit.group.visible = inside;
+    land.ground.forEach((m) => { m.visible = true; });
+    land.cull(camera.position.z, Q.reach);
     G.uAOOn.value = ao;
   }
 
   function renderAO(camera) {
     camera.layers.set(0);
+    land.cull(camera.position.z, 90, true);      // occlusion only matters close by
     scene.overrideMaterial = mats.normal;
     renderer.setClearColor(0x8080ff, 1);
     renderer.shadowMap.autoUpdate = false;
@@ -176,6 +214,7 @@ export function createPipeline(renderer, layout, qualityName) {
     renderer.shadowMap.autoUpdate = true;
     scene.overrideMaterial = null;
     renderer.setClearColor(0x000000, 1);
+    land.cull(camera.position.z, Q.reach);
     const g = mats.gtao.uniforms;
     g.tDepth.value = targets.pre.depthTexture; g.tNormal.value = targets.pre.texture;
     g.uTexel.value.set(1 / targets.ao.width, 1 / targets.ao.height);
@@ -219,9 +258,6 @@ export function createPipeline(renderer, layout, qualityName) {
     renderer.shadowMap.autoUpdate = true;
     scene.overrideMaterial = null;
   }
-  scene.traverse((o) => {
-    if (o.isMesh && o.userData.prev) hookVelocity(o);
-  });
   function hookVelocity(o) {
     o.onBeforeRender = (r, s, c, g, material) => {
       if (material !== velMat) return;
@@ -251,84 +287,123 @@ export function createPipeline(renderer, layout, qualityName) {
     return targets.bloom[0];
   }
 
-  function setLevel(l) {
-    level = l;
-    city.setLevel(l);
-    lighting.setLevel(l);
-    weather.setLevel(l);
-    dressCar(player);
-    traffic.forEach((t) => dressCar(t.mesh));
-    G.uWet.value = l >= 5 ? 1 : 0;
-    G.uRipple.value = l >= 8 ? 1 : 0;
-    G.uEmit.value = l >= 6 ? 1 : 0;
-    G.uContact.value = l >= 4 ? 1 : 0;
-    for (const set of sets.values()) lamps(set, l);
+  const look = () => PLACE_LOOK[place];
+  function dress() {
+    lighting.setLevel(level, place, land.lights);
+    weather.setLevel(level, look().weather);
+    land.setLevel(level);
+    for (const o of movers) if (o.userData.full) o.material = level >= 2 ? o.userData.full : o.userData.flat;
+    G.uWet.value = look().wet && level >= 5 ? 1 : 0;
+    G.uRipple.value = look().wet && level >= 8 ? 1 : 0;
+    G.uEmit.value = level >= 6 ? look().emit : 0;
+    G.uContact.value = level >= 4 ? 1 : 0;
+    mirrorStale = true;
+    renderer.shadowMap.needsUpdate = true;
+  }
+  function setLevel(l) { level = l; dress(); }
+  function setPlace(name) {
+    place = name;
+    land = landFor(look().scenery);
+    for (const other of lands.values()) other.group.visible = other === land;
+    dress();
   }
 
-  function syncCars(sim) {
-    lamps(sets.get(PLAYER_COLOR), level, sim.braking);
+  function syncCars(sim, info) {
+    const night = lighting.night, dim = level >= 6;
+    const { tail, head } = materials.shared;
+    tail.full.emissiveIntensity = !dim ? 0 : night ? 3.6 : 1;
+    head.full.emissiveIntensity = !dim ? 0 : night ? 7 : look().emit > 0.5 ? 2 : 0;
+    const mine = materials.playerLamps;
+    mine.tail.full.emissiveIntensity = sim.braking ? (dim ? 5 : 2) : !dim ? 0 : night ? 1.3 : 0.4;
+    mine.head.full.emissiveIntensity = night ? 3 : 0;
+
+    if (!players.has(sim.car)) players.set(sim.car, makeCar(sim.car, CARS[sim.car].color, true));
+    for (const [name, g] of players) g.visible = name === sim.car && info.view !== 'cockpit';
+    const player = players.get(sim.car);
     player.position.set(sim.x, 0, sim.z);
     player.rotation.set(sim.braking && sim.speed > 7 ? -0.018 : 0, -sim.vx * 0.022, sim.crashed ? 0 : sim.vx * 0.005);
+    cockpit.group.visible = info.view === 'cockpit';
+    cockpit.update(sim);
+    flames.update(sim, info.rush || 0);
+
     const cars = G.uCars.value;
     let n = 0;
-    cars[n++].set(sim.x, sim.z, 0.95, 2.2);
+    cars[n++].set(sim.x, sim.z, sim.hw, sim.hl);
     sim.traffic.forEach((c, i) => {
-      const key = `${c.truck}-${c.color}`;
-      if (!traffic[i] || traffic[i].key !== key) {
-        if (traffic[i]) scene.remove(traffic[i].mesh);
-        const mesh = makeCar(c.color, c.truck);
-        mesh.traverse((o) => { if (o.isMesh) hookVelocity(o); });
-        traffic[i] = { key, mesh, active: false };
-        dressCar(mesh);
-        if (level >= 6) { const s = sets.get(c.color).pbr; s.tail.emissiveIntensity = 3.6; s.head.emissiveIntensity = 7; }
+      let slot = slots[i];
+      if (c.active) {
+        const key = `${c.kind}-${c.color}`;
+        if (!slot || slot.key !== key) {
+          if (slot) { slot.mesh.visible = false; pool.get(slot.key).push(slot.mesh); }
+          if (!pool.has(key)) pool.set(key, []);
+          slot = slots[i] = { key, mesh: pool.get(key).pop() || makeCar(c.kind, c.color, false), fresh: true };
+        }
+        if (!slot.active) slot.fresh = true;
+        slot.mesh.position.set(c.x, 0, c.z);
+        slot.mesh.rotation.y = c.dir < 0 ? Math.PI : 0;
+        if (n < cars.length) cars[n++].set(c.x, c.z, c.hw, c.hl);
       }
-      const t = traffic[i];
-      t.mesh.visible = c.active;
-      t.mesh.position.set(c.x, 0, c.z);
-      if (c.active && !t.active) t.fresh = true;
-      t.active = c.active;
-      if (c.active && n < cars.length) cars[n++].set(c.x, c.z + (c.truck ? 0.1 : 0), c.truck ? 1.15 : 0.95, c.truck ? 3.4 : 2.2);
+      if (slot) { slot.active = c.active; slot.mesh.visible = c.active; }
     });
     while (n < cars.length) cars[n++].set(0, 99999, 0.1, 0.1);
+
+    if (sim.mode === 'police') {
+      if (!police) police = makeCar('police', POLICE_COLOR, false);
+      police.visible = true;
+      police.position.set(sim.policeX, 0, sim.z + sim.policeBack);
+      const blink = Math.floor(sim.time * 6) % 2;
+      materials.shared.red.full.emissiveIntensity = blink ? 7 : 0.3;
+      materials.shared.blue.full.emissiveIntensity = blink ? 0.3 : 9;
+    } else if (police) police.visible = false;
   }
 
-  // info.debugAO shows the occlusion buffer alone
+  // info: { view, rush, debugAO }
   function render(sim, camera, info = {}) {
     if (!targets) allocate();
+    frame++;
     G.uTime.value = sim.time;
-    syncCars(sim);
+    G.uTwoWay.value = sim.mode === 'twoway' ? 1 : 0;
+    syncCars(sim, info);
     lighting.update(sim, camera);
     weather.update(sim);
     camera.updateMatrixWorld();
 
+    // keep the previous camera and mirror valid when the looping road wraps around
+    const wrapped = sim.wraps !== prevWraps;
+    if (wrapped) {
+      const shift = new THREE.Matrix4().makeTranslation(0, 0, -240);
+      prevVP.multiply(shift);
+      G.uReflMatrix.value.multiply(shift);
+      for (const o of movers) o.userData.prev.elements[14] += 240;
+      prevWraps = sim.wraps;
+    }
+
     const useAO = level >= 4 && Q.ao;
-    city.cull(camera.position.z, Q.reach);
+    land.cull(camera.position.z, Q.reach);
     G.uAOOn.value = 0;
+    renderer.shadowMap.autoUpdate = false;
     if (useAO) renderAO(camera);
-    const useRefl = level >= 5;
+    const useRefl = level >= 5 && look().wet;
     G.uAOOn.value = useAO ? 1 : 0;
-    if (useRefl) renderReflection(camera);
+    if (useRefl && (mirrorStale || frame % Q.reflEvery === 0)) { renderReflection(camera); mirrorStale = false; }
     G.uReflOn.value = useRefl ? 1 : 0;
     G.uRefl.value = targets.refl.texture;
 
     camera.layers.set(0); camera.layers.enable(1);
+    renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(targets.main);
+    // faint moonlight shadows can be redrawn every other frame; sun shadows cannot
+    if (!lighting.night || wrapped || frame % 2 === 0) renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
     let color = targets.main;
 
-    if (level >= 7 && Q.vol) color = renderVolumetric(camera, sim, color);
+    if (level >= 7 && Q.vol && lighting.night) color = renderVolumetric(camera, sim, color);
 
-    // keep the previous camera valid when the looping road wraps around
     curVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    if (sim.wraps !== prevWraps) {
-      prevVP.multiply(new THREE.Matrix4().makeTranslation(0, 0, -240));
-      scene.traverse((o) => { if (o.userData.prev) o.userData.prev.elements[14] += 240; });
-      prevWraps = sim.wraps;
-    }
     const useMotion = level >= 8 && Q.motion;
     const needVel = useMotion || level >= 9;
-    traffic.forEach((t) => {
-      if (t.fresh) { t.mesh.updateMatrixWorld(true); t.mesh.traverse((o) => { if (o.isMesh) o.userData.prev.copy(o.matrixWorld); }); t.fresh = false; }
+    slots.forEach((t) => {
+      if (t.fresh) { t.mesh.updateMatrixWorld(true); for (const o of t.mesh.children) o.userData.prev.copy(o.matrixWorld); t.fresh = false; }
     });
     if (needVel) renderVelocity(camera);
     if (useMotion) {
@@ -340,7 +415,7 @@ export function createPipeline(renderer, layout, qualityName) {
       color = targets.mb;
     }
     prevVP.copy(curVP);
-    scene.traverse((o) => { if (o.userData.prev) o.userData.prev.copy(o.matrixWorld); });
+    for (const o of movers) o.userData.prev.copy(o.matrixWorld);
 
     const bloom = level >= 6 ? renderBloom(color) : null;
     const f = mats.final.uniforms;
@@ -350,7 +425,7 @@ export function createPipeline(renderer, layout, qualityName) {
     f.tBloom.value = bloom ? bloom.texture : null;
     f.tVel.value = targets.vel.texture;
     f.tAO.value = targets.aoOut.texture;
-    f.uBloom.value = bloom ? 0.055 : 0;
+    f.uBloom.value = bloom ? look().bloom : 0;
     f.uExposure.value = lighting.preset.exposure;
     f.uMode.value = level >= 9 ? 2 : level >= 3 ? 1 : 0;
     f.uGrade.value = level >= 9 ? 1 : 0;
@@ -358,16 +433,31 @@ export function createPipeline(renderer, layout, qualityName) {
     f.uDebugAO.value = info.debugAO ? 1 : 0;
     camera.layers.set(0); camera.layers.enable(1);
     P.blit(renderer, mats.final, null);
+    renderer.shadowMap.autoUpdate = true;
   }
+
+  // build every vehicle shape and compile the shaders before the first frame
+  function prepare(camera) {
+    for (const kind of Object.keys(VEHICLES)) {
+      const key = `${kind}-${TRAFFIC_COLORS[0]}`;
+      if (!pool.has(key)) pool.set(key, []);
+      const mesh = makeCar(kind, TRAFFIC_COLORS[0], false);
+      mesh.visible = false;
+      pool.get(key).push(mesh);
+    }
+    camera.layers.set(0); camera.layers.enable(1);
+    renderer.compile(scene, camera);
+  }
+
+  setPlace(startPlace);
 
   function dispose() {
     weather.dispose();
     lighting.dispose();
     if (targets) Object.values(targets).flat().forEach((t) => t.dispose());
     scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-    for (const t of Object.values(tex)) { t.map.dispose(); t.normalMap.dispose(); t.orm.dispose(); }
     targets = null;
   }
 
-  return { setLevel, render, resize: allocate, dispose, copies: city.copies, quality: qualityName };
+  return { setLevel, setPlace, prepare, render, resize: allocate, dispose, get copies() { return land.copies; }, quality: qualityName };
 }

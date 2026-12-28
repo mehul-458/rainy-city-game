@@ -5,8 +5,10 @@ import { SunLight } from 'three/addons/lights/SunLight.js';
 import { PERIOD } from '../config.js';
 import { G, NOISE_GLSL } from './materials.js';
 import { LIGHT_COLORS } from './city.js';
+import { PLACE_LOOK } from './places.js';
 
 const rgb = (r, g, b) => new THREE.Color(r, g, b);
+const WHITE = [0.8, 0.8, 0.7];
 
 export const PRESETS = {
   flat: {
@@ -42,7 +44,8 @@ const skyShader = {
     }`,
 };
 
-export function createLighting(renderer, scene, cityLights, quality) {
+export function createLighting(renderer, scene, quality) {
+  let cityLights = [];
   const skyMat = new THREE.ShaderMaterial({ ...skyShader, side: THREE.BackSide, depthWrite: false });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 32, 16), skyMat);
   sky.renderOrder = -10;
@@ -81,10 +84,14 @@ export function createLighting(renderer, scene, cityLights, quality) {
     u.uZenith.value.copy(p.zenith); u.uHorizon.value.copy(p.horizon); u.uGlow.value.copy(p.glow); u.uCloud.value = p.cloud;
   }
 
-  let preset = PRESETS.flat;
-  function setLevel(level) {
-    const name = level >= 6 ? 'night' : level >= 3 ? 'dusk' : 'flat';
-    preset = PRESETS[name];
+  let preset = PRESETS.flat, night = false;
+  function setLevel(level, place = 'rain', lamps = []) {
+    const look = PLACE_LOOK[place];
+    cityLights = lamps;
+    night = !!look.lamps && level >= 6;
+    const name = level < 3 ? 'flat' : look.preset ? place : level >= 6 ? 'night' : 'dusk';
+    preset = name === place ? look.preset : PRESETS[name];
+    if (name === 'flat') preset = { ...PRESETS.flat, zenith: new THREE.Color(look.flatSky), horizon: new THREE.Color(look.flatSky) };
     applySky(preset);
     if (preset.envI && !envs[name]) envs[name] = pmrem.fromScene(envScene, 0, 1, 100).texture;
     scene.environment = preset.envI ? envs[name] : null;
@@ -98,10 +105,10 @@ export function createLighting(renderer, scene, cityLights, quality) {
     G.uFogMode.value = preset.fogMode;
     G.uFogColor.value.copy(preset.horizon);
     G.uFogDensity.value = preset.density;
-    for (const l of pool) l.visible = level >= 6;
-    sun.castShadow = level < 6 || quality.nightShadows;
-    G.uLamp.value = level >= 6 ? 22 : 0;
-    head.visible = level >= 6;
+    for (const l of pool) l.visible = night;
+    sun.castShadow = night ? quality.nightShadows : quality.dayShadows;
+    G.uLamp.value = night ? 22 : 0;
+    head.visible = night;
   }
 
   const cand = [], spare = [];
@@ -110,7 +117,7 @@ export function createLighting(renderer, scene, cityLights, quality) {
   function update(sim, camera) {
     sky.position.copy(camera.position);
     if (!head.visible) return;
-    head.position.set(sim.x, 0.8, sim.z - 2.3);
+    head.position.set(sim.x, 0.8, sim.z - sim.hl);
     head.target.position.set(sim.x + sim.vx * 0.4, 0.0, sim.z - 20);
     head.intensity = 150;
 
@@ -128,8 +135,8 @@ export function createLighting(renderer, scene, cityLights, quality) {
       cand[used++] = c;
     };
     for (const l of cityLights) for (const k of [1, 0, -1, -2]) push(l.x, l.y, l.z + k * PERIOD, l.color, l.intensity * 0.6);
-    for (const c of sim.traffic) if (c.active) push(c.x, 0.5, c.z + (c.truck ? 4.4 : 3.4), LIGHT_COLORS.red, 3);
-    push(sim.x, 0.55, sim.z + 3.3, LIGHT_COLORS.red, sim.braking ? 9 : 2.5);
+    for (const c of sim.traffic) if (c.active) push(c.x, 0.5, c.z + c.dir * (c.hl + 1.1), c.dir > 0 ? LIGHT_COLORS.red : WHITE, 3);
+    push(sim.x, 0.55, sim.z + sim.hl + 1, LIGHT_COLORS.red, sim.braking ? 9 : 2.5);
     cand.length = used;
     cand.sort(byDistance);
     const cut = cand.length > pool.length ? cand[pool.length].d : 60;
@@ -151,5 +158,5 @@ export function createLighting(renderer, scene, cityLights, quality) {
     Object.values(envs).forEach((t) => t.dispose());
   }
 
-  return { setLevel, update, dispose, get preset() { return preset; }, sun };
+  return { setLevel, update, dispose, get preset() { return preset; }, get night() { return night; }, sun };
 }

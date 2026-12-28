@@ -11,6 +11,7 @@ export function createInterpolator() {
     remember(sim) {
       prev.x = sim.x; prev.z = sim.z; prev.vx = sim.vx; prev.time = sim.time; prev.wraps = sim.wraps;
       prev.lagX = sim.cam.lagX; prev.lagZ = sim.cam.lagZ;
+      prev.gap = sim.gap; prev.policeX = sim.policeX; prev.policeBack = sim.policeBack;
       sim.traffic.forEach((c, i) => {
         const p = prev.traffic[i] || (prev.traffic[i] = {});
         p.z = c.z; p.active = c.active;
@@ -26,12 +27,15 @@ export function createInterpolator() {
       view.vx = mix(prev.vx, sim.vx, k);
       view.z = mix(prev.z + shift, sim.z, k);
       view.time = mix(prev.time, sim.time, k);
+      view.gap = mix(prev.gap, sim.gap, k);
+      view.policeX = mix(prev.policeX, sim.policeX, k);
+      view.policeBack = mix(prev.policeBack, sim.policeBack, k);
       view.cam.lagX = mix(prev.lagX, sim.cam.lagX, k);
       view.cam.lagZ = mix(prev.lagZ + shift, sim.cam.lagZ, k);
       sim.traffic.forEach((c, i) => {
         const v = view.traffic[i] || (view.traffic[i] = {});
         const p = prev.traffic[i];
-        v.active = c.active; v.x = c.x; v.truck = c.truck; v.color = c.color;
+        v.active = c.active; v.x = c.x; v.kind = c.kind; v.color = c.color; v.dir = c.dir; v.hl = c.hl; v.hw = c.hw;
         v.z = !snap && p?.active && c.active ? mix(p.z + shift, c.z, t) : c.z;
       });
       return view;

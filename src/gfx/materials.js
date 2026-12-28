@@ -7,7 +7,7 @@ export const G = {
   uRes: { value: new THREE.Vector2(1, 1) },
   uAOTex: { value: null }, uAOOn: { value: 0 },
   uRefl: { value: null }, uReflMatrix: { value: new THREE.Matrix4() }, uReflOn: { value: 0 },
-  uWet: { value: 0 }, uRipple: { value: 0 }, uEmit: { value: 0 }, uContact: { value: 0 }, uLamp: { value: 0 },
+  uTwoWay: { value: 0 }, uWet: { value: 0 }, uRipple: { value: 0 }, uEmit: { value: 0 }, uContact: { value: 0 }, uLamp: { value: 0 },
   uFogMode: { value: 0 }, uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0.005 },
   uCars: { value: Array.from({ length: 18 }, () => new THREE.Vector4(0, 9999, 1, 1)) },
 };
@@ -33,7 +33,7 @@ vec3 applyFog(vec3 col, vec3 wpos){
 }`;
 
 const GROUND_FRAG = /* glsl */`
-uniform float uWet, uRipple, uReflOn, uContact, uTime;
+uniform float uWet, uRipple, uReflOn, uContact, uTime, uTwoWay;
 uniform sampler2D uRefl; uniform mat4 uReflMatrix; uniform vec4 uCars[18];
 float gPuddle = 0.0, gDry = 0.0;
 vec2 rippleNormal(vec2 p){
@@ -62,7 +62,7 @@ export function patch(mat, opts = {}) {
       uRes: G.uRes, uAOTex: G.uAOTex, uAOOn: G.uAOOn, uFogMode: G.uFogMode, uFogColor: G.uFogColor,
       uFogDensity: G.uFogDensity, uEmit: G.uEmit, uLamp: G.uLamp,
     });
-    if (opts.ground) Object.assign(s.uniforms, { uWet: G.uWet, uRipple: G.uRipple, uReflOn: G.uReflOn, uContact: G.uContact, uTime: G.uTime, uRefl: G.uRefl, uReflMatrix: G.uReflMatrix, uCars: G.uCars });
+    if (opts.ground) Object.assign(s.uniforms, { uWet: G.uWet, uRipple: G.uRipple, uReflOn: G.uReflOn, uContact: G.uContact, uTime: G.uTime, uTwoWay: G.uTwoWay, uRefl: G.uRefl, uReflMatrix: G.uReflMatrix, uCars: G.uCars });
 
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
@@ -106,6 +106,11 @@ export function patch(mat, opts = {}) {
           #endif` : ''}`);
 
     let color = '';
+    if (opts.soil) color += `{
+      float big = pnoise(vec2(vWPos.x * 0.15, vWPos.z * 0.15), 36.0);
+      float fine = pnoise(vec2(vWPos.x * 1.5, vWPos.z * 1.5), 360.0);
+      diffuseColor.rgb *= mix(0.78, 1.14, big) * mix(0.9, 1.08, fine);
+    }`;
     if (opts.wear) color += `{
       float big = pnoise(vec2(vWPos.x * 0.35 + vWPos.y * 0.3, vWPos.z * 0.35), 84.0);
       float mid = pnoise(vec2(vWPos.y * 1.5 + vWPos.x, vWPos.z * 1.5), 360.0);
@@ -144,7 +149,10 @@ export function patch(mat, opts = {}) {
       float dash = step(mod(-vWPos.z, 8.0), 3.0) * step(abs(mod(vWPos.x + 1.75, 3.5) - 1.75), 0.08) * step(abs(vWPos.x), 4.0);
       float solid = step(abs(abs(vWPos.x) - 6.75), 0.08);
       float worn = 0.6 + 0.4 * pnoise(vec2(vWPos.x * 9.0, vWPos.z * 9.0), 2160.0);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.54, 0.5) * worn, min(dash + solid, 1.0));`
+      dash *= 1.0 - uTwoWay * step(abs(vWPos.x), 0.5);
+      float yellow = uTwoWay * step(abs(abs(vWPos.x) - 0.17), 0.07);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.54, 0.5) * worn, min(dash + solid, 1.0));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.48, 0.03) * worn, yellow);`
       : `float gutter = smoothstep(1.2, 0.0, abs(vWPos.x) - 7.2) * 0.1;
       diffuseColor.rgb *= mix(0.75, 1.1, pnoise(vec2(vWPos.x * 1.5, vWPos.z * 1.5), 360.0));`}
       gPuddle = smoothstep(0.55, 0.66, n + gutter) * uWet;

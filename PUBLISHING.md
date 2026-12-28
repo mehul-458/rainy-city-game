@@ -48,14 +48,14 @@ On Windows: open the folder, select everything, right-click, "Compress to ZIP fi
 5. Fill in the details:
    - **Title:** Rainy City Rush
    - **Category:** Driving
-   - **Description:** Race down a rain-soaked city avenue at night. Weave through traffic, score near misses to refill your boost, and see how far you can get.
-   - **Controls:** Arrow keys or A/D to steer, Shift or Up to boost, Down, S or Space to brake, Esc to pause. On phones use the on-screen buttons.
+   - **Description:** Weave through traffic in five modes, from Endless to Police Chase. Score near misses to refill your boost, earn coins, unlock six cars and drive through a rainy city, desert, pine forest and snow.
+   - **Controls:** Arrow keys or A/D to steer, Shift or Up to boost, Down, S or Space to brake, C to change view, M for the menu, Esc to pause. On phones use the on-screen buttons.
    - **Orientation:** landscape and portrait
 6. Upload covers from `promo/`: `cover-1920x1080.png`, `cover-800x1200.png`, `cover-800x800.png`.
 7. Record two videos, **you have to make these**: 15 to 20 seconds, no sound, 1080p landscape (16:9) and portrait (2:3), under 50 MB each. Use OBS or your system's screen recorder. Start on the cover image and keep the mouse cursor out of frame.
 8. Submit.
 
-**What happens next.** First comes Basic Launch: the game goes live, with no ads and no revenue. If CrazyGames selects it, it moves to Full Launch, where ads pay. The SDK calls for Full Launch (gameplay start/stop, ads between runs, mute setting, saved best score) are already in the build.
+**What happens next.** First comes Basic Launch: the game goes live, with no ads and no revenue. If CrazyGames selects it, it moves to Full Launch, where ads pay. The SDK calls for Full Launch (gameplay start/stop, ads between runs, mute setting, saved progress) are already in the build.
 
 Sources: [requirements](https://docs.crazygames.com/requirements/intro/), [technical](https://docs.crazygames.com/requirements/technical), [covers](https://docs.crazygames.com/requirements/game-covers).
 
@@ -66,7 +66,7 @@ Sources: [requirements](https://docs.crazygames.com/requirements/intro/), [techn
 3. Game details:
    - **Title:** Rainy City Rush. **Engine:** three.js (choose "Other" if it is not listed)
    - **Screenshots (exactly 3):** `promo/screenshot-1.jpg`, `-2.jpg`, `-3.jpg`
-   - **Why it suits Poki:** instant play with no menu, under 1 MB, keyboard and touch, short replayable runs, five languages.
+   - **Why it suits Poki:** drops straight into play (the menu is optional), under 1 MB, keyboard and touch, short replayable runs, five languages.
    - **Build or video:** the form accepts a gameplay video if you have no public build. A video keeps you free to sign an exclusive deal.
    - **Released elsewhere?** Answer truthfully.
 4. Wait for a reply. Poki reviews by hand and may decline or not answer.
