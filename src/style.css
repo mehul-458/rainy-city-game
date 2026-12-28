@@ -14,16 +14,26 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #05070d; c
 button, select { font: inherit; color: inherit; background: rgba(8,10,18,.65); border: 1px solid rgba(255,255,255,.22); border-radius: 10px; padding: 8px 14px; cursor: pointer; }
 select option { background: #11141f; }
 #fps { position: absolute; bottom: 8px; left: 10px; font-size: 12px; opacity: .8; }
-#start { position: fixed; left: 50%; bottom: 7%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; width: max-content; max-width: 92vw; padding: 12px 20px; text-align: center; background: rgba(8,10,18,.66); border-radius: 12px; pointer-events: none; }
+#start { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; width: max-content; max-width: 92vw; padding: 12px 20px; text-align: center; background: rgba(8,10,18,.66); border-radius: 12px; pointer-events: none; }
 #start b { font-size: 24px; color: #ffc36b; }
 #start .taps, .touch #start .keys { display: none; } .touch #start .taps { display: block; }
 .modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 14px; min-width: 260px; padding: 24px 28px; background: rgba(10,12,22,.9); border-radius: 16px; }
 .modal h2 { font-size: 28px; }
 .modal label { display: flex; gap: 10px; align-items: center; }
 #resume, #again { background: #ff9f38; color: #1a1206; font-weight: 800; font-size: 18px; padding: 10px 26px; border: 0; }
-#touch { display: none; position: fixed; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); justify-content: space-between; padding: 0 14px; pointer-events: none; }
-.touch #touch { display: flex; }
+#touch { display: flex; position: fixed; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); justify-content: space-between; align-items: flex-end; padding: 0 14px; pointer-events: none; }
 .group { display: flex; gap: 12px; pointer-events: auto; }
-#touch button { width: 68px; height: 68px; font-size: 24px; border-radius: 50%; touch-action: none; }
+.group.steer { visibility: hidden; }
+.touch .group.steer { visibility: visible; }
+#touch button { touch-action: none; }
+.steer button { width: 68px; height: 68px; font-size: 24px; border-radius: 50%; }
+.pedal { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 84px; height: 60px; line-height: 1.15; }
+.pedal b { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; }
+.pedal small { font-size: 10px; opacity: .65; }
+.touch .pedal { width: 72px; height: 68px; border-radius: 50%; }
+.touch .pedal small { display: none; }
+#brake { border-color: #ff6a5a; }
+#brake.on { background: #d93a2b; }
+#speed.braking { color: #ff7a6b; }
 .touch #start { bottom: 120px; }
 #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #05070d; font-size: 18px; text-align: center; padding: 24px; }

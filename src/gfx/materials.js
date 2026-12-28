@@ -7,7 +7,7 @@ export const G = {
   uRes: { value: new THREE.Vector2(1, 1) },
   uAOTex: { value: null }, uAOOn: { value: 0 },
   uRefl: { value: null }, uReflMatrix: { value: new THREE.Matrix4() }, uReflOn: { value: 0 },
-  uWet: { value: 0 }, uRipple: { value: 0 }, uEmit: { value: 0 }, uContact: { value: 0 },
+  uWet: { value: 0 }, uRipple: { value: 0 }, uEmit: { value: 0 }, uContact: { value: 0 }, uLamp: { value: 0 },
   uFogMode: { value: 0 }, uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0.005 },
   uCars: { value: Array.from({ length: 18 }, () => new THREE.Vector4(0, 9999, 1, 1)) },
 };
@@ -55,11 +55,12 @@ vec2 rippleNormal(vec2 p){
 export function patch(mat, opts = {}) {
   const key = JSON.stringify(opts);
   mat.fog = false;
+  if (opts.back) mat.defines = { ...mat.defines, NO_LAMPS: 1 };
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
       uRes: G.uRes, uAOTex: G.uAOTex, uAOOn: G.uAOOn, uFogMode: G.uFogMode, uFogColor: G.uFogColor,
-      uFogDensity: G.uFogDensity, uEmit: G.uEmit,
+      uFogDensity: G.uFogDensity, uEmit: G.uEmit, uLamp: G.uLamp,
     });
     if (opts.ground) Object.assign(s.uniforms, { uWet: G.uWet, uRipple: G.uRipple, uReflOn: G.uReflOn, uContact: G.uContact, uTime: G.uTime, uRefl: G.uRefl, uReflMatrix: G.uReflMatrix, uCars: G.uCars });
 
@@ -154,7 +155,7 @@ export function patch(mat, opts = {}) {
     let frag = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWPos; varying vec3 vWNrm; varying vec3 vLocal; varying vec2 vRawUv;
-        uniform vec2 uRes; uniform sampler2D uAOTex; uniform float uAOOn, uEmit;
+        uniform vec2 uRes; uniform sampler2D uAOTex; uniform float uAOOn, uEmit, uLamp;
         ${opts.emit ? 'varying vec3 vEmit;' : ''}
         ${NOISE_GLSL}
         ${FOG_GLSL}
@@ -176,6 +177,21 @@ export function patch(mat, opts = {}) {
           reflectedLight.indirectDiffuse *= c; reflectedLight.indirectSpecular *= c;
           reflectedLight.directDiffuse *= mix(1.0, c, 0.35);
         }` : ''}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #ifndef NO_LAMPS
+        if (uLamp > 0.0) {
+          // lamps stand every 24 m; each fades out before the next pair takes over
+          float lz = -12.0 - 24.0 * floor((-vWPos.z - 12.0) / 24.0 + 0.5);
+          float reach = smoothstep(12.0, 3.0, abs(vWPos.z - lz));
+          vec3 wn = normalize(vWNrm);
+          for (int s = 0; s < 2; s++) {
+            vec3 d = vec3(s == 0 ? -7.2 : 7.2, 5.9, lz) - vWPos;
+            float d2 = dot(d, d);
+            float ndl = max(dot(wn, d * inversesqrt(d2)), 0.0);
+            reflectedLight.directDiffuse += vec3(1.0, 0.56, 0.22) * diffuseColor.rgb * (uLamp * ndl * reach / (6.0 + d2));
+          }
+        }
+        #endif`)
       .replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vWPos);');
 
     if (opts.emit) {
@@ -227,9 +243,9 @@ export function patch(mat, opts = {}) {
             float rough = mix(mix(0.4, 0.9, gDry), 0.05, gPuddle);
             float lod = rough * 7.0 - 0.3;
             vec3 refl = vec3(0.0); float wsum = 0.0;
-            for (int i = -3; i <= 3; i++) {
-              float w = 1.0 - abs(float(i)) / 4.0;
-              vec2 o = vec2(float(i) * 0.0015, float(i) * 0.022) * max(rough - 0.05, 0.0) * 1.6;
+            for (int i = -2; i <= 2; i++) {
+              float w = 1.0 - abs(float(i)) / 3.0;
+              vec2 o = vec2(float(i) * 0.002, float(i) * 0.032) * max(rough - 0.05, 0.0) * 1.6;
               refl += textureLod(uRefl, uv + o, max(lod, 0.0)).rgb * w; wsum += w;
             }
             refl /= wsum;
@@ -239,12 +255,12 @@ export function patch(mat, opts = {}) {
             // bright lamps and signs smear into long streaks on wet asphalt
             vec3 streak = vec3(0.0);
             float wob = (pnoise(vec2(vWPos.x * 9.0, vWPos.z * 2.0), 480.0) - 0.5) * 0.006;
-            for (int i = 1; i <= 8; i++) {
-              float w = 1.0 - float(i) / 9.0, o = float(i) * 0.014;
+            for (int i = 1; i <= 4; i++) {
+              float w = 1.0 - float(i) / 5.0, o = float(i) * 0.028;
               streak += (max(textureLod(uRefl, uv + vec2(wob, o), 1.6).rgb - 0.9, 0.0)
                        + max(textureLod(uRefl, uv + vec2(wob, -o), 1.6).rgb - 0.9, 0.0)) * w;
             }
-            outgoingLight += streak * 0.05 * (1.0 - gDry * 0.9);
+            outgoingLight += streak * 0.025 * (1.0 - gDry * 0.9);
           }
           #include <opaque_fragment>`);
     }

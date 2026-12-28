@@ -4,6 +4,8 @@ import { PERIOD, LANES, DT, SEED } from './config.js';
 import { rng } from './rng.js';
 
 export const TRAFFIC_SPEED = 12;
+export const BRAKE_SPEED = 6;    // m/s, about 22 km/h
+export const BRAKE_POWER = 45;   // m/s lost per second
 export const CAR_COLORS = [0x2e6f9e, 0xd9d9d9, 0x23262b, 0x3f7d5a, 0x7b5ea7, 0xc7a23a];
 const MAX_TRAFFIC = 16;
 
@@ -14,7 +16,7 @@ export function createSim() {
   s.reset = (seed = SEED) => {
     r = rng(seed);
     Object.assign(s, {
-      time: 0, frame: 0, x: LANES[2], z: 0, vx: 0, speed: 22, boost: 1, boosting: false,
+      time: 0, frame: 0, x: LANES[2], z: 0, vx: 0, steer: 0, braking: false, speed: 22, boost: 1, boosting: false,
       distance: 0, score: 0, crashed: false, crashTime: 0, nearMiss: 0, wraps: 0,
       freeLane: 2, nextRow: 45, start: 0,
       traffic: [],
@@ -71,12 +73,12 @@ export function createSim() {
     let goal = lane, value = here + 6;                 // prefer to stay
     for (const dir of [-1, 1]) {
       for (let n = lane + dir, k = 1; n >= 0 && n < 4; n += dir, k++) {
-        if (room(n) <= (s.speed - TRAFFIC_SPEED) * 0.55 + 2) break; // too close to cross
+        if (room(n) <= (s.speed - TRAFFIC_SPEED) * 0.65 + 2) break; // too close to cross
         const v = room(n) - k * 2;
         if (here < 45 && v > value) { value = v; goal = lane + dir; }
       }
     }
-    const dx = LANES[goal] - s.x - s.vx * 0.12;
+    const dx = LANES[goal] - s.x - s.vx * 0.22;
     return { steer: Math.max(-1, Math.min(1, dx)), boost: false, brake: goal === lane && here < 8 };
   };
 
@@ -86,27 +88,43 @@ export function createSim() {
     s.frame++;
     if (s.crashed) { s.crashTime += DT; s.speed = Math.max(0, s.speed - 40 * DT); }
 
-    const steer = s.crashed ? 0 : input.steer || 0;
-    s.vx += (steer * 11 - s.vx) * Math.min(1, DT * 9);
+    // The wheel turns over a moment and the car follows, so a turn eases in and
+    // out. Turning back or letting go is quicker than turning in.
+    const want = s.crashed ? 0 : input.steer || 0;
+    const rate = (want === 0 || want * s.steer < 0 ? 11 : 8) * DT;
+    s.steer += Math.max(-rate, Math.min(rate, want - s.steer));
+    s.vx += (s.steer * 10.5 - s.vx) * Math.min(1, DT * 12);
     s.x += s.vx * DT;
-    if (Math.abs(s.x) > 6.2) { s.x = Math.sign(s.x) * 6.2; s.vx = 0; }
+    if (Math.abs(s.x) > 6.2) { s.x = Math.sign(s.x) * 6.2; s.vx = 0; s.steer = 0; }
 
+    s.braking = false;
     if (!s.crashed) {
-      s.boosting = !!input.boost && s.boost > 0.02;
+      s.braking = !!input.brake;
+      s.boosting = !!input.boost && !s.braking && s.boost > 0.02;
       const cruise = Math.min(34, 22 + (s.distance - s.start) / 250);
-      const target = input.brake ? 16 : s.boosting ? cruise + 16 : cruise;
-      s.speed += (target - s.speed) * Math.min(1, DT * 2.2);
+      if (s.braking) {
+        if (s.speed > BRAKE_SPEED + 4 && !s.wasBraking) s.events.push('brake');
+        s.speed = Math.max(BRAKE_SPEED, s.speed - BRAKE_POWER * DT);
+      } else {
+        const target = s.boosting ? cruise + 16 : cruise;
+        s.speed += (target - s.speed) * Math.min(1, DT * 1.8);
+      }
       s.boost = Math.max(0, Math.min(1, s.boost + (s.boosting ? -0.35 : 0.06) * DT));
     }
+    s.wasBraking = s.braking;
     s.z -= s.speed * DT;
     s.distance += s.speed * DT;
     if (!s.crashed) s.score += s.speed * DT * (s.boosting ? 2 : 1);
 
     for (const c of s.traffic) {
       if (!c.active) continue;
-      c.z -= (s.crashed ? TRAFFIC_SPEED * Math.max(0, 1 - s.crashTime) : TRAFFIC_SPEED) * DT;
-      const dz = c.z - s.z, dx = Math.abs(c.x - s.x);
       const len = c.truck ? 3.6 : 2.25;
+      const behind = c.z - s.z, sameLane = Math.abs(c.x - s.x) < 1.95;
+      let v = s.crashed ? TRAFFIC_SPEED * Math.max(0, 1 - s.crashTime) : TRAFFIC_SPEED;
+      // a driver behind you brakes too, so braking never gets you rear-ended
+      if (!s.crashed && sameLane && behind > len + 2 && behind < len + 9) v = Math.min(v, s.speed);
+      c.z -= v * DT;
+      const dz = c.z - s.z, dx = Math.abs(c.x - s.x);
       if (!s.crashed && Math.abs(dz) < len + 2.1 && dx < 1.95) {
         s.crashed = true;
         s.speed = 6;
@@ -132,7 +150,7 @@ export function createSim() {
       for (const c of s.traffic) c.z += PERIOD;
       s.cam.lagZ += PERIOD;
     }
-    s.cam.lagX += (s.x - s.cam.lagX) * Math.min(1, DT * 7);
+    s.cam.lagX += (s.x - s.cam.lagX) * Math.min(1, DT * 16);
     s.cam.lagZ += (s.z - s.cam.lagZ) * Math.min(1, DT * 14);
   };
 

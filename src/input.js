@@ -2,12 +2,12 @@
 export function createInput({ onAny, onPause, onKey }) {
   const down = new Set();
   const touch = { left: false, right: false, boost: false, brake: false };
-  const MAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'boost', KeyW: 'boost', ShiftLeft: 'boost', ShiftRight: 'boost', ArrowDown: 'brake', KeyS: 'brake' };
+  const MAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'boost', KeyW: 'boost', ShiftLeft: 'boost', ShiftRight: 'boost', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake' };
 
   addEventListener('keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'Escape' || e.code === 'Space' || e.code === 'KeyP') { onPause(); return; }
+    if (e.code === 'Escape' || e.code === 'KeyP') { onPause(); return; }
     if (MAP[e.code]) { down.add(e.code); onAny(); }
     onKey(e.code);
   });

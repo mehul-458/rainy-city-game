@@ -93,7 +93,7 @@ export function buildCity(layout, tex, atlas, noShadow) {
     if (r() < 0.55) return [0, 0, 0];
     const t = r();
     const c = t < 0.82 ? LIGHT_COLORS.amber : t < 0.91 ? LIGHT_COLORS.cyan : LIGHT_COLORS.red;
-    const k = 1.2 + r() * 1.3;
+    const k = 0.55 + r() * 0.55;
     return [c[0] * k, c[1] * k, c[2] * k];
   };
 
@@ -153,7 +153,7 @@ export function buildCity(layout, tex, atlas, noShadow) {
     const shopCol = r() < 0.75 ? LIGHT_COLORS.amber : LIGHT_COLORS.cyan;
     const open = r() < 0.75;
     put('shop', [out(0.04), 1.7, shopZ], [shopW, 2.4, 1], yaw, vary(0x4d6676, 0.2), new THREE.Color(1, 1, 1),
-      open ? shopCol.map((v) => v * 1.7) : [0, 0, 0]);
+      open ? shopCol.map((v) => v * 0.7) : [0, 0, 0]);
     for (let q = 0; q <= Math.ceil(shopW / 2); q++) {
       put('door', [out(0.09), 1.7, shopZ - shopW / 2 + q * (shopW / Math.ceil(shopW / 2))], [0.1, 2.5, 0.09], 0, vary(0x26282b, 0.2));
     }
@@ -165,14 +165,14 @@ export function buildCity(layout, tex, atlas, noShadow) {
     const idx = r.int(0, 7);
     const uv = [(idx % 2) * 0.5, 0.75 - Math.floor(idx / 2) * 0.25];
     put('signBody', [out(0.1), 3.45, doorZ - 0.5], [2.5, 0.68, 1], yaw, vary(0x1b1b1e, 0.2));
-    put('sign', [out(0.19), 3.45, doorZ - 0.5], [2.36, 0.59, 1], yaw, new THREE.Color(0xffffff).multiplyScalar(0.8), undefined, signColor.map((v) => v * 1.7), uv);
+    put('sign', [out(0.19), 3.45, doorZ - 0.5], [2.36, 0.59, 1], yaw, new THREE.Color(0xffffff).multiplyScalar(0.8), undefined, signColor.map((v) => v * 1.0), uv);
     shopLights.push({ x: out(1.0), y: 3.4, z: doorZ - 0.5, color: signColor, intensity: 7 });
     if (r() < 0.55 && height > 12) {
       const bz = z - width / 2 + 0.9, by = r.range(5.8, Math.min(9, height - 3)), bi = r.int(0, 7);
       const buv = [(bi % 2) * 0.5, 0.75 - Math.floor(bi / 2) * 0.25];
       const c2 = r.pick([LIGHT_COLORS.amber, LIGHT_COLORS.red, LIGHT_COLORS.cyan]);
       put('signBody', [out(0.85), by, bz], [1.15, 3.4, 1], 0, vary(0x1b1b1e, 0.2));
-      put('sign', [out(0.85), by, bz + 0.09], [3.2, 0.95, 1], [0, 0, -Math.PI / 2], new THREE.Color(0xffffff).multiplyScalar(0.8), undefined, c2.map((v) => v * 1.7), buv);
+      put('sign', [out(0.85), by, bz + 0.09], [3.2, 0.95, 1], [0, 0, -Math.PI / 2], new THREE.Color(0xffffff).multiplyScalar(0.8), undefined, c2.map((v) => v * 1.0), buv);
       shopLights.push({ x: out(1.6), y: by, z: bz + 0.5, color: c2, intensity: 9 });
     }
     if (r() < 0.45) put('tank', [face + side * r.range(3, 7), height, z + r.range(-2, 2)], null, 0, vary(0x6b5444, 0.3));
@@ -182,7 +182,7 @@ export function buildCity(layout, tex, atlas, noShadow) {
   // street furniture: lamps in a line, small props along the kerb
   for (const l of layout.lamps) {
     put('post', [l.x, 0.1, l.z], null, l.side > 0 ? Math.PI : 0, new THREE.Color(0x33363a), vary(0x3c4246, 0.2));
-    put('lamp', [l.x, 0.1, l.z], null, l.side > 0 ? Math.PI : 0, new THREE.Color(0xf3e2a8), new THREE.Color(0xfff0cf), LIGHT_COLORS.amber.map((v) => v * 10));
+    put('lamp', [l.x, 0.1, l.z], null, l.side > 0 ? Math.PI : 0, new THREE.Color(0xf3e2a8), new THREE.Color(0xfff0cf), LIGHT_COLORS.amber.map((v) => v * 3.5));
   }
   for (const side of [-1, 1]) {
     for (let z = -2.4; z > -PERIOD; z -= 2.4) {
@@ -294,7 +294,7 @@ export function buildCity(layout, tex, atlas, noShadow) {
     const flat = li ? patch(new THREE.MeshBasicMaterial(), {}) : backFlat;
     const full = li ? flat : backMat;
     const g = geo.cube.clone();
-    if (L.emit) g.setAttribute('aEmit', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(() => LIGHT_COLORS.amber.map((v) => v * 1.3))), 3));
+    if (L.emit) g.setAttribute('aEmit', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(() => LIGHT_COLORS.amber.map((v) => v * 0.7))), 3));
     for (const k of COPIES) {
       const mesh = new THREE.InstancedMesh(g, flat, list.length);
       list.forEach((b, i) => {
@@ -316,11 +316,12 @@ export function buildCity(layout, tex, atlas, noShadow) {
 
   // Depth layers: small parts are drawn near the car, big shapes much further.
   const SMALL = new Set(['frame', 'balcony', 'ac', 'door', 'bollard', 'hydrant', 'bin', 'pipe', 'wire', 'signBody', 'awning']);
-  function cull(camZ, reach = 340) {
+  function cull(camZ, reach = 340, noSmall = false) {
     for (const m of meshes) {
       const u = m.userData;
-      const far = SMALL.has(u.name) ? Math.min(150, reach) : reach;
-      m.visible = m.position.z + u.zMax > camZ - far && m.position.z + u.zMin < camZ + 45;
+      const small = SMALL.has(u.name);
+      const far = small ? Math.min(110, reach) : reach;
+      m.visible = !(small && noSmall) && m.position.z + u.zMax > camZ - far && m.position.z + u.zMin < camZ + 45;
     }
   }
 
@@ -336,8 +337,7 @@ export function buildCity(layout, tex, atlas, noShadow) {
   }
 
   // lamp lights for the point-light pool (one period; the pool wraps them)
-  const lights = layout.lamps.map((l) => ({ x: l.x - l.side * 1.0, y: 5.6, z: l.z, color: LIGHT_COLORS.amber, intensity: 75 }))
-    .concat(shopLights);
+  const lights = shopLights;
 
   return { group, ground, setLevel, cull, lights, copies: total };
 }

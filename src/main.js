@@ -9,6 +9,7 @@ import { createPipeline, QUALITY } from './gfx/pipeline.js';
 import { createPlatform } from './platform.js';
 import { createAudio } from './audio.js';
 import { createInput } from './input.js';
+import { createInterpolator } from './interpolate.js';
 import { t } from './i18n.js';
 
 const DEBUG = typeof __DEBUG__ === 'boolean' ? __DEBUG__ : true;
@@ -31,7 +32,8 @@ async function main() {
   const device = platform.deviceType();
   const touchDevice = device ? device !== 'desktop' : matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
   document.body.classList.toggle('touch', touchDevice);
-  const guess = touchDevice ? 'low' : (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4 ? 'medium' : 'high';
+  // start light: a smooth game matters more than extra effects (High is in the pause menu)
+  const guess = touchDevice || (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4 ? 'low' : 'medium';
   const saved = platform.load('quality');
   let quality = params.get('q') || (QUALITY[saved] || saved === 'classic' ? saved : guess);
   const autoQuality = !saved && !params.get('q');
@@ -71,22 +73,19 @@ async function main() {
     if (l > 0) pipeline.setLevel(l);
   }
 
-  function placeCamera() {
+  function placeCamera(s) {
     const lagged = level >= 8;
-    const x = lagged ? sim.cam.lagX : sim.x, z = lagged ? sim.cam.lagZ : sim.z;
-    // very slight shake at high speed
-    const k = lagged ? Math.max(0, sim.speed - 26) * 0.0016 : 0;
-    const sx = Math.sin(sim.time * 37) * k + Math.sin(sim.time * 23.3) * k * 0.6, sy = Math.sin(sim.time * 41.7) * k;
-    camera.position.set(x * 0.7 + sx, 4.3 + sy, z + 9.2);
-    camera.lookAt(x * 0.5 + sx, 1.1 + sy, z - 11);
+    const x = lagged ? s.cam.lagX : s.x, z = lagged ? s.cam.lagZ : s.z;
+    camera.position.set(x * 0.7, 4.3, z + 9.2);
+    camera.lookAt(x * 0.5, 1.1, z - 11);
   }
-  function draw(info) {
-    placeCamera();
+  function draw(info, s = sim) {
+    placeCamera(s);
     if (level === 0) {
-      base.sync(sim);
+      base.sync(s);
       renderer.setRenderTarget(null);
       renderer.render(base.scene, camera);
-    } else pipeline.render(sim, camera, info);
+    } else pipeline.render(s, camera, info);
   }
 
   // ---- game states: demo -> playing <-> paused -> over -> playing
@@ -162,8 +161,10 @@ async function main() {
   show();
 
   // ---- main loop with a fixed time step
+  const smooth = createInterpolator();
+  smooth.remember(sim);
   let last = performance.now(), acc = 0, popup = 0, frozen = false;
-  let slowFrames = 0, frames = 0, spent = 0, fps = 0, fpsT = 0, fpsN = 0;
+  let age = 0, frames = 0, spent = 0, fps = 0, fpsT = 0, fpsN = 0;
   function loop(now) {
     requestAnimationFrame(loop);
     if (frozen) return;
@@ -173,9 +174,11 @@ async function main() {
     let steps = 0;
     while (acc >= DT && steps++ < 6) {
       acc -= DT;
+      smooth.remember(sim);
       sim.step(state === 'demo' ? sim.autopilot() : input.read());
       for (const ev of sim.events) {
         if (ev === 'nearmiss' && state === 'playing') { popup = 0.9; audio.whoosh(); }
+        if (ev === 'brake' && state === 'playing') audio.screech();
         if (ev === 'crash' && state === 'playing') {
           state = 'over';
           audio.crash();
@@ -196,20 +199,25 @@ async function main() {
     $('speed').textContent = Math.round(sim.speed * 3.6);
     $('boost').style.transform = `scaleX(${sim.boost.toFixed(3)})`;
     audio.update(sim.speed, state === 'playing');
-    draw();
+    const braking = state === 'playing' && sim.braking;
+    $('brake').classList.toggle('on', braking);
+    $('speed').classList.toggle('braking', braking);
+    draw(undefined, smooth.blend(sim, Math.min(1, acc / DT)));
 
     fpsT += elapsed; fpsN++;
     if (fpsT > 0.5) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (fpsOn) $('fps').textContent = `LEVEL ${level} · ${Math.round(fps)} fps`; }
-    // keep it smooth: lower the resolution first, then the quality tier between runs
-    if (autoQuality && level > 0 && state !== 'paused' && !busy && !document.hidden) {
+    // keep it smooth: lower the resolution first, then the quality tier
+    age += elapsed;
+    if (autoQuality && level > 0 && age > 3 && state !== 'paused' && !busy && !document.hidden) {
       frames++; spent += elapsed;
-      if (spent > 3) {
-        slowFrames = frames / spent < 42 ? slowFrames + 1 : 0;
+      if (spent > 2) {
+        const rate = frames / spent;
         frames = 0; spent = 0;
-        if (slowFrames >= 2) {
-          if (resScale > 0.7) { slowFrames = 0; resScale -= 0.15; fit(); }
-          else if (quality !== 'low' && state !== 'playing') {
-            slowFrames = 0; resScale = 1;
+        if (rate < 50) {
+          if (resScale > 0.7) { resScale -= 0.15; fit(); }
+          // rebuilding the scene pauses briefly, so mid-run only when it is bad
+          else if (quality !== 'low' && (state !== 'playing' || rate < 30)) {
+            resScale = 1; age = 0;
             setGraphics(quality === 'high' ? 'medium' : 'low').then(() => { $('quality').value = quality; });
           }
         }

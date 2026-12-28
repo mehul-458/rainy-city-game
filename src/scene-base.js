@@ -39,7 +39,7 @@ export function buildBaseScene(layout) {
 
   const player = baseCar(0xc8312b);
   scene.add(player);
-  const traffic = [];
+  const traffic = [], cache = new Map();
   return {
     scene, player,
     sync(sim) {
@@ -48,9 +48,10 @@ export function buildBaseScene(layout) {
       sim.traffic.forEach((c, i) => {
         const key = `${c.truck}-${c.color}`;
         if (!traffic[i] || traffic[i].key !== key) {
-          if (traffic[i]) scene.remove(traffic[i].mesh);
-          traffic[i] = { key, mesh: baseCar(c.color, c.truck) };
-          scene.add(traffic[i].mesh);
+          if (traffic[i]) traffic[i].mesh.visible = false;
+          const cacheKey = `${i}-${key}`;
+          if (!cache.has(cacheKey)) { const mesh = baseCar(c.color, c.truck); scene.add(mesh); cache.set(cacheKey, mesh); }
+          traffic[i] = { key, mesh: cache.get(cacheKey) };
         }
         traffic[i].mesh.visible = c.active;
         traffic[i].mesh.position.set(c.x, 0, c.z);

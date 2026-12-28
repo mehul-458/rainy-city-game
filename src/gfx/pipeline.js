@@ -8,10 +8,12 @@ import { G, patch } from './materials.js';
 import * as P from './passes.js';
 import { detailedCar } from '../cars.js';
 
+const PLAYER_COLOR = 0xb3120f;
+
 export const QUALITY = {
-  high: { scale: 1.5, msaa: 4, shadow: 2048, lights: 24, refl: 0.5, vol: 28, ao: true, motion: true, rain: 4200, tex: 512 },
-  medium: { scale: 1, msaa: 2, shadow: 1024, lights: 12, refl: 0.5, vol: 24, ao: true, motion: true, rain: 2600, tex: 512 },
-  low: { scale: 0.85, msaa: 0, shadow: 512, lights: 6, refl: 0.33, vol: 0, ao: false, motion: false, rain: 1200, tex: 256 },
+  high: { scale: 1.25, msaa: 2, shadow: 1024, nightShadows: true, lights: 8, refl: 0.4, vol: 16, volDiv: 2, ao: true, motion: true, bloom: 5, rain: 2400, tex: 512, reach: 260 },
+  medium: { scale: 1, msaa: 0, shadow: 1024, nightShadows: false, lights: 4, refl: 0.3, vol: 10, volDiv: 4, ao: false, motion: false, bloom: 4, rain: 1400, tex: 512, reach: 200 },
+  low: { scale: 0.85, msaa: 0, shadow: 512, nightShadows: false, lights: 0, refl: 0.22, vol: 0, volDiv: 4, ao: false, motion: false, bloom: 4, rain: 600, tex: 256, reach: 170 },
 };
 
 function carMaterials(color, tex) {
@@ -51,23 +53,39 @@ export function createPipeline(renderer, layout, qualityName) {
     if (!sets.has(color)) sets.set(color, carMaterials(color, tex));
     return sets.get(color);
   };
+  // one model per shape; other colours are clones that share its geometry
+  const models = new Map();
   const makeCar = (color, truck) => {
     const m = materialsFor(color);
-    const g = detailedCar(m.pbr, truck);
+    if (!models.has(truck)) {
+      const model = detailedCar(m.pbr, truck);
+      model.children.forEach((o) => { o.userData.part = Object.keys(m.pbr).find((k) => m.pbr[k] === o.material); });
+      models.set(truck, model);
+    }
+    const g = models.get(truck).clone();
     g.traverse((o) => {
       if (!o.isMesh) return;
+      o.userData = { part: o.userData.part };
+      o.material = m.pbr[o.userData.part];
       o.userData.full = o.material;
-      o.userData.flat = m.flat[Object.keys(m.pbr).find((k) => m.pbr[k] === o.material)];
+      o.userData.flat = m.flat[o.userData.part];
       o.layers.enable(2);
       o.userData.prev = new THREE.Matrix4();
     });
     scene.add(g);
     return g;
   };
-  const player = makeCar(0xb3120f, false);
+  const player = makeCar(PLAYER_COLOR, false);
   player.traverse((o) => { o.userData.isPlayer = true; });
-  const traffic = [];
+  const traffic = [], carCache = new Map();
   let level = 9;
+  // tail and head lamp glow; the player's tail lamps flare when braking
+  function lamps(set, l, braking = false) {
+    const mine = set === sets.get(PLAYER_COLOR);
+    set.pbr.tail.emissiveIntensity = l >= 6 ? (braking ? 5 : mine ? 1.3 : 2) : braking ? 2 : 0;
+    set.pbr.head.emissiveIntensity = l >= 6 ? 3 : 0;
+    set.pbr.plate.emissiveIntensity = l >= 6 ? 0.18 : 0;
+  }
   const dressCar = (g) => g.traverse((o) => { if (o.isMesh) o.material = level >= 2 ? o.userData.full : o.userData.flat; });
 
   // targets
@@ -89,10 +107,10 @@ export function createPipeline(renderer, layout, qualityName) {
       refl: P.rt(Math.ceil(w * Q.refl), Math.ceil(h * Q.refl), {
         depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
       }),
-      vol: P.rt(hw, hh), volBlur: P.rt(hw, hh), volOut: P.rt(hw, hh),
+      vol: P.rt(Math.ceil(w / Q.volDiv), Math.ceil(h / Q.volDiv)), volBlur: P.rt(Math.ceil(w / Q.volDiv), Math.ceil(h / Q.volDiv)), volOut: P.rt(Math.ceil(w / Q.volDiv), Math.ceil(h / Q.volDiv)),
       comp: P.rt(w, h), mb: P.rt(w, h),
       vel: P.rt(w, h, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }),
-      bloom: [1, 2, 3, 4, 5, 6].map((i) => P.rt(w >> i, h >> i)),
+      bloom: Array.from({ length: Q.bloom }, (_, i) => P.rt(w >> (i + 1), h >> (i + 1))),
     };
     G.uRes.value.set(w, h);
   }
@@ -136,7 +154,7 @@ export function createPipeline(renderer, layout, qualityName) {
     const ao = G.uAOOn.value;
     G.uAOOn.value = 0; G.uReflOn.value = 0;
     city.ground.forEach((m) => { m.visible = false; });
-    city.cull(camera.position.z, 160);
+    city.cull(camera.position.z, 100, true);
     weather.setLevel(0);
     renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(targets.refl);
@@ -144,7 +162,7 @@ export function createPipeline(renderer, layout, qualityName) {
     renderer.shadowMap.autoUpdate = true;
     weather.setLevel(level);
     city.ground.forEach((m) => { m.visible = true; });
-    city.cull(camera.position.z);
+    city.cull(camera.position.z, Q.reach);
     G.uAOOn.value = ao;
   }
 
@@ -244,16 +262,13 @@ export function createPipeline(renderer, layout, qualityName) {
     G.uRipple.value = l >= 8 ? 1 : 0;
     G.uEmit.value = l >= 6 ? 1 : 0;
     G.uContact.value = l >= 4 ? 1 : 0;
-    for (const set of sets.values()) {
-      set.pbr.tail.emissiveIntensity = l >= 6 ? (set === sets.get(0xb3120f) ? 2.6 : 3.6) : 0;
-      set.pbr.head.emissiveIntensity = l >= 6 ? 7 : 0;
-      set.pbr.plate.emissiveIntensity = l >= 6 ? 0.25 : 0;
-    }
+    for (const set of sets.values()) lamps(set, l);
   }
 
   function syncCars(sim) {
+    lamps(sets.get(PLAYER_COLOR), level, sim.braking);
     player.position.set(sim.x, 0, sim.z);
-    player.rotation.set(0, -sim.vx * 0.018, sim.crashed ? 0 : sim.vx * 0.004);
+    player.rotation.set(sim.braking && sim.speed > 7 ? -0.018 : 0, -sim.vx * 0.022, sim.crashed ? 0 : sim.vx * 0.005);
     const cars = G.uCars.value;
     let n = 0;
     cars[n++].set(sim.x, sim.z, 0.95, 2.2);
@@ -287,7 +302,7 @@ export function createPipeline(renderer, layout, qualityName) {
     camera.updateMatrixWorld();
 
     const useAO = level >= 4 && Q.ao;
-    city.cull(camera.position.z);
+    city.cull(camera.position.z, Q.reach);
     G.uAOOn.value = 0;
     if (useAO) renderAO(camera);
     const useRefl = level >= 5;
@@ -330,11 +345,13 @@ export function createPipeline(renderer, layout, qualityName) {
     const bloom = level >= 6 ? renderBloom(color) : null;
     const f = mats.final.uniforms;
     f.tInput.value = color.texture;
+    f.uTexel.value.set(1 / color.width, 1 / color.height);
+    f.uAA.value = Q.msaa ? 0 : 1;
     f.tBloom.value = bloom ? bloom.texture : null;
     f.tVel.value = targets.vel.texture;
     f.tAO.value = targets.aoOut.texture;
-    f.uBloom.value = bloom ? 0.14 : 0;
-    f.uExposure.value = lighting.preset.exposure * (level >= 9 ? 1.08 : 1);
+    f.uBloom.value = bloom ? 0.055 : 0;
+    f.uExposure.value = lighting.preset.exposure;
     f.uMode.value = level >= 9 ? 2 : level >= 3 ? 1 : 0;
     f.uGrade.value = level >= 9 ? 1 : 0;
     f.uFrame.value = Math.round(sim.time * 60);

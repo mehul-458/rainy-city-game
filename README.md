@@ -19,9 +19,9 @@ npm run dev          # then open the address it prints
 | Action | Keyboard | Touch |
 |---|---|---|
 | Steer | ← → or A D | ◀ ▶ |
-| Boost | Shift or ↑ / W | ▲ |
-| Brake | ↓ or S | ▼ |
-| Pause | Esc, Space or P | ⏸ |
+| Boost | Shift or ↑ / W | Boost button |
+| Brake | ↓, S or Space | Brake button |
+| Pause | Esc or P | ⏸ |
 
 In the normal build (not the portal builds), keys **0 to 9** switch the graphics level live and **F** shows the frame rate.
 
@@ -42,7 +42,8 @@ In the normal build (not the portal builds), keys **0 to 9** switch the graphics
 
 ![All levels](docs/all-levels.jpg)
 
-The game starts at level 9 and lowers resolution, then quality, if the device cannot keep up.
+The game starts at level 9 on Medium quality (Low on phones and small machines) and lowers resolution, then quality,
+if the device cannot keep up.
 Players can also choose High, Medium, Low or Classic (level 0) in the pause menu.
 
 ## Build

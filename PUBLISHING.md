@@ -49,7 +49,7 @@ On Windows: open the folder, select everything, right-click, "Compress to ZIP fi
    - **Title:** Rainy City Rush
    - **Category:** Driving
    - **Description:** Race down a rain-soaked city avenue at night. Weave through traffic, score near misses to refill your boost, and see how far you can get.
-   - **Controls:** Arrow keys or A/D to steer, Shift or Up to boost, Down to brake, Esc to pause. On phones use the on-screen buttons.
+   - **Controls:** Arrow keys or A/D to steer, Shift or Up to boost, Down, S or Space to brake, Esc to pause. On phones use the on-screen buttons.
    - **Orientation:** landscape and portrait
 6. Upload covers from `promo/`: `cover-1920x1080.png`, `cover-800x1200.png`, `cover-800x800.png`.
 7. Record two videos, **you have to make these**: 15 to 20 seconds, no sound, 1080p landscape (16:9) and portrait (2:3), under 50 MB each. Use OBS or your system's screen recorder. Start on the cover image and keep the mouse cursor out of frame.

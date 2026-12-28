@@ -52,6 +52,7 @@ export function createAudio() {
       engineGain.gain.setTargetAtTime(active ? 0.11 : 0.02, ctx.currentTime, 0.1);
     },
     whoosh() { burst(900, 1.2, 0.35, 0.5, 0.35); },
+    screech() { burst(1700, 4, 0.35, 0.22, 0.65); },
     crash() { burst(180, 0.7, 0.8, 1.6, 0.3); burst(2500, 0.6, 0.35, 0.5, 0.4); },
     setMuted(m) { muted = m; apply(); },
     hold(h) { held = h; apply(); },   // silence during ads and when hidden

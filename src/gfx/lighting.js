@@ -19,7 +19,7 @@ export const PRESETS = {
   },
   night: {
     zenith: rgb(0.006, 0.013, 0.038), horizon: rgb(0.06, 0.047, 0.066), glow: rgb(0.09, 0.035, 0.015), cloud: 0.6,
-    sun: rgb(0.38, 0.55, 1.0), sunI: 0.65, dir: [-0.35, 0.8, 0.45], hemiI: 0, envI: 2.2, fogMode: 1, density: 0.0068, shadow: 1, exposure: 1.2,
+    sun: rgb(0.38, 0.55, 1.0), sunI: 0.6, dir: [-0.35, 0.8, 0.45], hemiI: 0, envI: 3.2, fogMode: 1, density: 0.005, shadow: 1, exposure: 1.2,
   },
 };
 
@@ -99,38 +99,48 @@ export function createLighting(renderer, scene, cityLights, quality) {
     G.uFogColor.value.copy(preset.horizon);
     G.uFogDensity.value = preset.density;
     for (const l of pool) l.visible = level >= 6;
+    sun.castShadow = level < 6 || quality.nightShadows;
+    G.uLamp.value = level >= 6 ? 22 : 0;
     head.visible = level >= 6;
   }
 
-  const cand = [];
+  const cand = [], spare = [];
+  let used = 0;
+  const byDistance = (a, b) => a.d - b.d;
   function update(sim, camera) {
     sky.position.copy(camera.position);
     if (!head.visible) return;
     head.position.set(sim.x, 0.8, sim.z - 2.3);
     head.target.position.set(sim.x + sim.vx * 0.4, 0.0, sim.z - 20);
-    head.intensity = 330;
+    head.intensity = 150;
+
+    if (!pool.length) return;
 
     // nearest lights around a point just ahead; the weight reaches zero at the
     // first light that does not fit, so nothing pops in or out
     const fx = sim.x * 0.5, fz = sim.z - 20;
-    cand.length = 0;
+    used = 0;
     const push = (x, y, z, color, intensity) => {
       const d = Math.hypot(x - fx, z - fz);
-      if (d < 75) cand.push({ x, y, z, color, intensity, d });
+      if (d >= 60) return;
+      const c = spare[used] || (spare[used] = {});
+      c.x = x; c.y = y; c.z = z; c.color = color; c.intensity = intensity; c.d = d;
+      cand[used++] = c;
     };
-    for (const l of cityLights) for (const k of [1, 0, -1, -2]) push(l.x, l.y, l.z + k * PERIOD, l.color, l.intensity);
-    for (const c of sim.traffic) if (c.active) push(c.x, 0.5, c.z + (c.truck ? 4.4 : 3.4), LIGHT_COLORS.red, 4.5);
-    push(sim.x, 0.55, sim.z + 3.3, LIGHT_COLORS.red, sim.boosting ? 9 : 4.5);
-    cand.sort((a, b) => a.d - b.d);
-    const cut = cand.length > pool.length ? cand[pool.length].d : 75;
-    pool.forEach((l, i) => {
-      const c = cand[i];
-      if (!c) { l.intensity = 0; return; }
-      const w = Math.min(1, Math.max(0, (Math.min(cut, 75) - c.d) / 12));
+    for (const l of cityLights) for (const k of [1, 0, -1, -2]) push(l.x, l.y, l.z + k * PERIOD, l.color, l.intensity * 0.6);
+    for (const c of sim.traffic) if (c.active) push(c.x, 0.5, c.z + (c.truck ? 4.4 : 3.4), LIGHT_COLORS.red, 3);
+    push(sim.x, 0.55, sim.z + 3.3, LIGHT_COLORS.red, sim.braking ? 9 : 2.5);
+    cand.length = used;
+    cand.sort(byDistance);
+    const cut = cand.length > pool.length ? cand[pool.length].d : 60;
+    for (let i = 0; i < pool.length; i++) {
+      const l = pool[i], c = cand[i];
+      if (!c) { l.intensity = 0; continue; }
+      const w = Math.min(1, Math.max(0, (Math.min(cut, 60) - c.d) / 12));
       l.position.set(c.x, c.y, c.z);
-      l.color.setRGB(...c.color);
+      l.color.setRGB(c.color[0], c.color[1], c.color[2]);
       l.intensity = c.intensity * w;
-    });
+    }
   }
 
   function dispose() {

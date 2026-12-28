@@ -30,8 +30,11 @@
     <button id="again" data-t="again"></button>
   </div>
   <div id="touch">
-    <div class="group"><button data-touch="left">◀</button><button data-touch="right">▶</button></div>
-    <div class="group"><button data-touch="brake">▼</button><button data-touch="boost">▲</button></div>
+    <div class="group steer"><button data-touch="left" aria-label="Left">◀</button><button data-touch="right" aria-label="Right">▶</button></div>
+    <div class="group pedals">
+      <button id="brake" class="pedal" data-touch="brake"><b data-t="brake">Brake</b><small>↓ Space</small></button>
+      <button class="pedal" data-touch="boost"><b data-t="boost">Boost</b><small>↑ Shift</small></button>
+    </div>
   </div>
   <div id="loading" data-t="loading">Loading</div>
   <script type="module" src="/src/main.js"></script>
