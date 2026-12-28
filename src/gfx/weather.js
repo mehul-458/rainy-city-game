@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { rng } from '../rng.js';
 import { G } from './materials.js';
 
-function instanced(count, seed, vertex, fragment, uniforms) {
+function instanced(count, seed, vertex, fragment, uniforms, blending = THREE.AdditiveBlending) {
   const r = rng(seed);
   const g = new THREE.InstancedBufferGeometry();
   const base = new THREE.PlaneGeometry(1, 1);
@@ -15,7 +15,7 @@ function instanced(count, seed, vertex, fragment, uniforms) {
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
     uniforms, vertexShader: `attribute vec4 aSeed; varying vec2 vUv; varying float vA;\n${vertex}`,
     fragmentShader: `varying vec2 vUv; varying float vA;\n${fragment}`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, blending, side: THREE.DoubleSide,
   }));
   m.frustumCulled = false;
   m.layers.set(1);
@@ -88,10 +88,32 @@ export function createWeather(scene, count) {
       gl_FragColor = vec4(vec3(0.5, 0.42, 0.45) * a * a * vA * 0.16, 1.0);
     }`, u);
 
-  const all = [rain, splash, spray];
+  const snow = instanced(Math.floor(count * 0.8), 53, `
+    uniform float uTime, uSpeed;
+    void main(){
+      vec3 box = vec3(40.0, 16.0, 50.0);
+      vec3 p = aSeed.xyz * box;
+      p.y -= uTime * (1.4 + aSeed.w);
+      p.x += sin(uTime * 0.8 + aSeed.w * 20.0) * 0.6;
+      vec3 origin = cameraPosition - vec3(box.x * 0.5, 5.0, box.z - 6.0);
+      p = origin + mod(p - origin, box);
+      vec4 mv = viewMatrix * vec4(p, 1.0);
+      mv.xy += position.xy * (0.035 + aSeed.w * 0.05);
+      vUv = uv; vA = smoothstep(1.2, 4.0, -mv.z) * step(0.0, p.y);
+      gl_Position = projectionMatrix * mv;
+    }`, `
+    void main(){
+      float a = max(0.0, 1.0 - length(vUv - 0.5) * 2.0);
+      gl_FragColor = vec4(vec3(0.92, 0.95, 1.0), min(1.0, a * 1.6) * vA * 0.85);
+    }`, u, THREE.NormalBlending);
+
+  const all = [rain, splash, spray, snow];
   scene.add(...all);
   return {
-    setLevel(level) { for (const m of all) m.visible = level >= 8; },
+    setLevel(level, kind) {
+      for (const m of [rain, splash, spray]) m.visible = kind === 'rain' && level >= 8;
+      snow.visible = kind === 'snow' && level >= 1;
+    },
     update(sim) { u.uSpeed.value = sim.speed; u.uCar.value.set(sim.x, 0, sim.z); },
     dispose() { scene.remove(...all); all.forEach((m) => { m.geometry.dispose(); m.material.dispose(); }); },
   };

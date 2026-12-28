@@ -1,5 +1,6 @@
 // Freeze the game at one moment and save a screenshot at any LEVEL.
 //   npm run build && npm run shot -- --level 0,9 --time 6 --out shots
+//   also: --place desert --view cockpit --mode police --car sports --boost 1 --name x
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -35,8 +36,9 @@ await page.waitForFunction(() => window.__game?.ready);
 await mkdir(out, { recursive: true });
 for (const level of levels) {
   const started = Date.now();
-  const info = await page.evaluate((o) => window.__game.shot(o), { level, time, debugAO: !!args.ao });
-  const name = `${out}/level${level}${args.ao ? '-ao' : ''}-t${time}.png`;
+  const o = { level, time, debugAO: !!args.ao, place: args.place || 'rain', view: args.view || 'chase', mode: args.mode || 'endless', car: args.car || 'street', boost: !!args.boost, hud: !!args.hud };
+  const info = await page.evaluate((v) => window.__game.shot(v), o);
+  const name = `${out}/${args.name || `level${level}${args.ao ? '-ao' : ''}-t${time}`}.png`;
   await page.screenshot({ path: name });
   console.log(name, JSON.stringify(info), `${((Date.now() - started) / 1000).toFixed(1)}s`);
 }

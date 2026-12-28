@@ -45,9 +45,9 @@ export const gtaoPass = () => pass(/* glsl */`
     float cn = clamp(dot(pn, V) / max(len, 1e-4), -1.0, 1.0);
     float n = sign(dot(ortho, pn)) * acos(cn);
     float rUv = clamp(radius * uProjY * 0.5 / -P.z, 3.0 * uTexel.y, 0.25);
-    vec2 stepUv = dir * vec2(uTexel.x / uTexel.y, 1.0) * rUv / 5.0;
+    vec2 stepUv = dir * vec2(uTexel.x / uTexel.y, 1.0) * rUv / 3.0;
     float c1 = -1.0, c2 = -1.0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 3; i++) {
       vec2 o = stepUv * (float(i) + 0.3 + jitter * 0.7);
       for (int s = 0; s < 2; s++) {
         vec3 q = viewPos(vUv + (s == 0 ? -o : o)) - P;
@@ -69,13 +69,13 @@ export const gtaoPass = () => pass(/* glsl */`
     vec2 px = floor(gl_FragCoord.xy);
     float noise = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
     float big = 0.0, small = 0.0;
-    for (int k = 0; k < 3; k++) {
-      float a = (float(k) + noise) * 1.0472;
+    for (int k = 0; k < 2; k++) {
+      float a = (float(k) + noise) * 1.5708;
       vec2 dir = vec2(cos(a), sin(a));
       big += slice(P, N, V, dir, 1.1, fract(noise * 7.3));
       small += slice(P, N, V, dir, 0.16, fract(noise * 3.7));
     }
-    float ao = pow(clamp(big / 3.0 * 1.06, 0.0, 1.0), 1.3) * pow(clamp(small / 3.0, 0.0, 1.0), 1.1);
+    float ao = pow(clamp(big / 2.0 * 1.06, 0.0, 1.0), 1.3) * pow(clamp(small / 2.0, 0.0, 1.0), 1.1);
     gl_FragColor = vec4(vec3(clamp(ao, 0.0, 1.0)), -P.z);
   }`, { tDepth: null, tNormal: null, uTexel: new THREE.Vector2(), uInvProj: new THREE.Matrix4(), uProjY: 1 });
 
@@ -180,7 +180,7 @@ export const volumetricPass = (steps) => pass(/* glsl */`
       t += dt;
     }
     gl_FragColor = vec4(acc * uStrength, -v.z);
-  }`, { tDepth: null, uInvProj: new THREE.Matrix4(), uCamWorld: new THREE.Matrix4(), tNoise: null, uCar: new THREE.Vector3(), uTime: 0, uStrength: 0.15 });
+  }`, { tDepth: null, uInvProj: new THREE.Matrix4(), uCamWorld: new THREE.Matrix4(), tNoise: null, uCar: new THREE.Vector3(), uTime: 0, uStrength: 0.06 });
 
 export const addPass = () => pass(/* glsl */`
   uniform sampler2D tInput, tVol;
@@ -207,17 +207,17 @@ export const motionPass = () => pass(/* glsl */`
     if (len > 0.045) motion *= 0.045 / len;
     vec3 sum = texture2D(tInput, vUv).rgb; float w = 1.0;
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    for (int i = 0; i < 14; i++) {
-      vec2 uv = vUv + motion * ((float(i) + jitter) / 14.0 - 0.5);
+    for (int i = 0; i < 8; i++) {
+      vec2 uv = vUv + motion * ((float(i) + jitter) / 8.0 - 0.5);
       float k = texture2D(tVel, uv).b > 1.5 && vel.b < 1.5 ? 0.0 : 1.0;
       sum += texture2D(tInput, uv).rgb * k; w += k;
     }
     gl_FragColor = vec4(sum / w, 1.0);
-  }`, { tDepth: null, tInput: null, tVel: null, uInvProj: new THREE.Matrix4(), uCamWorld: new THREE.Matrix4(), uPrevVP: new THREE.Matrix4(), uShutter: 0.55 });
+  }`, { tDepth: null, tInput: null, tVel: null, uInvProj: new THREE.Matrix4(), uCamWorld: new THREE.Matrix4(), uPrevVP: new THREE.Matrix4(), uShutter: 0.3 });
 
 export const finalPass = () => pass(/* glsl */`
   uniform sampler2D tInput, tBloom, tVel, tAO;
-  uniform float uExposure, uBloom, uMode, uGrade, uFrame, uDebugAO; uniform vec2 uRes;
+  uniform float uExposure, uBloom, uMode, uGrade, uFrame, uDebugAO, uAA; uniform vec2 uTexel;
   vec3 neutral(vec3 c){
     float x = min(c.r, min(c.g, c.b));
     float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
@@ -235,8 +235,20 @@ export const finalPass = () => pass(/* glsl */`
     c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
     return clamp(o * c, 0.0, 1.0);
   }
+  float luma(vec3 c){ float l = dot(c, vec3(0.299, 0.587, 0.114)); return l / (1.0 + l); }
+  // cheap edge smoothing when multisampling is off: blur along edges only
+  vec3 smoothed(vec2 uv){
+    vec3 m = texture2D(tInput, uv).rgb;
+    vec3 n = texture2D(tInput, uv + vec2(0.0, uTexel.y)).rgb, s = texture2D(tInput, uv - vec2(0.0, uTexel.y)).rgb;
+    vec3 e = texture2D(tInput, uv + vec2(uTexel.x, 0.0)).rgb, w = texture2D(tInput, uv - vec2(uTexel.x, 0.0)).rgb;
+    float lm = luma(m), ln = luma(n), ls = luma(s), le = luma(e), lw = luma(w);
+    float hi = max(lm, max(max(ln, ls), max(le, lw))), lo = min(lm, min(min(ln, ls), min(le, lw)));
+    if (hi - lo < max(0.04, hi * 0.15)) return m;
+    bool horizontal = abs(ln + ls - 2.0 * lm) > abs(le + lw - 2.0 * lm);
+    return m * 0.5 + (horizontal ? n + s : e + w) * 0.25;
+  }
   vec3 scene(vec2 uv){
-    vec3 c = texture2D(tInput, uv).rgb;
+    vec3 c = uAA > 0.5 ? smoothed(uv) : texture2D(tInput, uv).rgb;
     if (uBloom > 0.0) c += texture2D(tBloom, uv).rgb * uBloom;
     return c;
   }
@@ -244,10 +256,12 @@ export const finalPass = () => pass(/* glsl */`
     if (uDebugAO > 0.5) { gl_FragColor = vec4(texture2D(tAO, vUv).rrr, 1.0); return; }
     vec2 d = vUv - 0.5;
     vec3 c;
-    if (uGrade > 0.5) {
-      vec2 ca = d * smoothstep(0.32, 0.72, length(d)) * 0.006;   // corners only
-      c = vec3(scene(vUv + ca).r, scene(vUv).g, scene(vUv - ca).b);
-    } else c = scene(vUv);
+    c = scene(vUv);
+    if (uGrade > 0.5 && dot(d, d) > 0.14) {                      // colour fringe, corners only
+      vec2 ca = d * smoothstep(0.38, 0.72, length(d)) * 0.006;
+      c.r = texture2D(tInput, vUv + ca).r + texture2D(tBloom, vUv + ca).r * uBloom;
+      c.b = texture2D(tInput, vUv - ca).b + texture2D(tBloom, vUv - ca).b * uBloom;
+    }
     c *= uExposure;
     if (uMode > 1.5) c = aces(c * 1.05); else if (uMode > 0.5) c = neutral(c);
     c = clamp(c, 0.0, 1.0);
@@ -256,7 +270,7 @@ export const finalPass = () => pass(/* glsl */`
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       vec3 g = mix(vec3(l), c, 0.9);
       g += vec3(-0.012, 0.007, 0.017) * (1.0 - smoothstep(0.0, 0.3, l));   // teal shadows
-      g *= mix(vec3(1.0), vec3(1.08, 1.0, 0.87), smoothstep(0.22, 0.8, l)); // amber highlights
+      g *= mix(vec3(1.0), vec3(1.05, 1.0, 0.92), smoothstep(0.22, 0.8, l)); // amber highlights
       g = clamp(g, 0.0, 1.0);
       g = mix(g, g * g * (3.0 - 2.0 * g), 0.22);
       c = mix(g, c, car * 0.75);
@@ -268,4 +282,4 @@ export const finalPass = () => pass(/* glsl */`
       c += (n - 0.5) * 0.035 * (1.0 - 0.5 * dot(c, vec3(0.333)));
     }
     gl_FragColor = vec4(c, 1.0);
-  }`, { tInput: null, tBloom: null, tVel: null, tAO: null, uExposure: 1, uBloom: 0, uMode: 0, uGrade: 0, uFrame: 0, uDebugAO: 0, uRes: new THREE.Vector2() });
+  }`, { tInput: null, tBloom: null, tVel: null, tAO: null, uExposure: 1, uBloom: 0, uMode: 0, uGrade: 0, uFrame: 0, uDebugAO: 0, uAA: 0, uTexel: new THREE.Vector2() });
